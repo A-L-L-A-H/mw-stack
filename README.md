@@ -1,6 +1,6 @@
 # mw-stack — One-command installer and fleet orchestrator for the MoonWitness stack.
 
-**Repository:** [`A-L-L-A-H/mw-stack`](https://github.com/A-L-L-A-H/mw-stack) · **Stack:** Docker Compose v2 · Shell · PowerShell
+**Repository:** `mw-stack` (canonical source: local mw-lab; GitHub is mirror-only) · **Stack:** Docker Compose v2 · Shell · PowerShell
 
 ## What it does
 
@@ -8,8 +8,13 @@ Provides composable deployment profiles, the mwctl operator CLI, Caddy/cloudflar
 
 ## Quick start
 
+Run from a clean local checkout. Do not pipe an installer from GitHub; GitHub is only a mirror.
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh | bash
+cp .env.example .env
+# Set non-default secrets in .env before starting services.
+./mwctl up ops
+./mwctl status
 ```
 
 ## Verify

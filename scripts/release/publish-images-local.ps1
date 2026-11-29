@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Registry = "ghcr.io/a-l-l-a-h",
+    [string]$Registry = "localhost:5000",
     [string]$Tag = "latest",
     [string[]]$Services = @(),
     [switch]$DryRun,
@@ -55,15 +55,18 @@ foreach ($svc in $TargetServices) {
         continue
     }
 
-    Write-Output "[$svc] Building $imageName from $svcDir..."
+    $buildContext = if ($svc -eq "mw-mylove") { $RepoRoot } else { $svcDir }
+    $buildFileArgs = if ($svc -eq "mw-mylove") { @("-f", $dockerfile) } else { @() }
+
+    Write-Output "[$svc] Building $imageName from $buildContext..."
     if ($DryRun) {
-        Write-Output "  [DRY-RUN] docker build -t $imageName $svcDir"
+        Write-Output "  [DRY-RUN] docker build $($buildFileArgs -join ' ') -t $imageName $buildContext"
         if ($Push) {
             Write-Output "  [DRY-RUN] docker push $imageName"
         }
         $buildSuccess++
     } else {
-        & docker build -t $imageName $svcDir
+        & docker build @buildFileArgs -t $imageName $buildContext
         if ($LASTEXITCODE -ne 0) {
             throw "Failed building $imageName"
         }

@@ -5,6 +5,9 @@ REPO_URL="${MW_STACK_REPO:-https://github.com/A-L-L-A-H/mw-stack.git}"
 INSTALL_DIR="${MW_STACK_DIR:-/opt/mw-stack}"
 PROFILE="${MW_PROFILE:-}"
 SKIP_START="${MW_SKIP_START:-0}"
+WITH_TIER2_BACKUP=0
+MESH_NAME="${MW_MESH_NETWORK_NAME:-mw-mesh}"
+MESH_SECRET="${MW_MESH_NETWORK_SECRET:-}"
 
 usage() {
   cat <<'EOF'
@@ -19,6 +22,7 @@ Options:
   --profile <name>   Fleet profile (lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full)
   --dir <path>       Installation directory (default: /opt/mw-stack)
   --no-start         Install and configure without starting containers
+  --with-tier2-backup Enable opt-in cloudflared Tier-2 backup
   -h, --help         Show this help message
 EOF
 }
@@ -35,6 +39,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-start)
       SKIP_START=1
+      shift
+      ;;
+    --with-tier2-backup)
+      WITH_TIER2_BACKUP=1
       shift
       ;;
     -h|--help)
@@ -98,6 +106,12 @@ if [[ -z "$PROFILE" ]]; then
     PROFILE="lite"
   fi
 fi
+
+if [[ -z "$MESH_SECRET" ]]; then
+  MESH_SECRET="$(openssl rand -hex 32 2>/dev/null || od -An -N32 -tx1 /dev/urandom | tr -d " 
+")"
+fi
+
 validate_profile "$PROFILE"
 
 ensure_docker() {
@@ -176,7 +190,9 @@ generate_env() {
 
   $SUDO cp "$INSTALL_DIR/.env.example" "$env_file"
   $SUDO sed -i \
-    -e "s|^MW_PROFILE=.*|MW_PROFILE=${PROFILE}|" \
+    -e "s|^MW_PROFILE=.*|MW_PROFILE=${PROFILE}|"
+    -e "s|^MW_MESH_NETWORK_NAME=.*|MW_MESH_NETWORK_NAME=${MESH_NAME}|"
+    -e "s|^MW_MESH_NETWORK_SECRET=.*|MW_MESH_NETWORK_SECRET=${MESH_SECRET}|" \
     -e "s|^MW_API_SECRET=.*|MW_API_SECRET=${api_secret}|" \
     -e "s|^MW_JWT_SECRET=.*|MW_JWT_SECRET=${jwt_secret}|" \
     -e "s|^MW_ENCRYPTION_KEY=.*|MW_ENCRYPTION_KEY=${enc_key}|" \

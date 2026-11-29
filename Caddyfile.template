@@ -1,82 +1,12 @@
-{
-	email {$MW_ACME_EMAIL:ops@mw.local}
-	on_demand_tls {
-		ask http://mw-cp:4440/paas/caddy/ask
-	}
+{$MW_DOMAIN:mw.local} {
+  reverse_proxy mw-echo:4310
 }
-
-*.paas.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-cp:4440
-}
-
-echo.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-echo:4310
-}
-
-lab.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-lab:4400
-}
-
-mission.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-mission:4410
-}
-
-cp.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-cp:4440
-}
-
-dock.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-dock:3000
-}
-
 board.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-board:3001
+  reverse_proxy mw-board:3001
 }
-
-design.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-design:8080
+registry.{$MW_DOMAIN:mw.local} {
+  reverse_proxy oci-registry:5000
 }
-
-isp.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-isp:8091
-}
-
-corpus.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-corpus:4420
-}
-
-nexus.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-nexus:4430
-}
-
-lore.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-lore:4450
-}
-
-a-l-l-a-h.com {
-	reverse_proxy mw-mylove:4460
-}
-
-studio.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-studio:4470
-}
-
-id.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-rid:4480
-}
-
-rocksoul-gateway.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-rocksoul-gateway:4510
-}
-
-rocksoul-core.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-rocksoul-core:4520
-}
-
-rocksoul-mcp.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-rocksoul-mcp:4530
-}
-
-rocksoul-sandbox.{$MW_DOMAIN:mw.local} {
-	reverse_proxy mw-rocksoul-sandbox:4540
+verdaccio.{$MW_DOMAIN:mw.local} {
+  reverse_proxy verdaccio:4873
 }
