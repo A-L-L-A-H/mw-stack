@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REGISTRY="${MW_DOCKER_REGISTRY:-ghcr.io/a-l-l-a-h}"
+REGISTRY="${MW_DOCKER_REGISTRY:-localhost:5000}"
 TAG="${MW_IMAGE_TAG:-latest}"
 REPO_ROOT="${MW_REPO_ROOT:-/opt/mw-repos}"
 if [[ ! -d "$REPO_ROOT" && -d "Z:/repo" ]]; then
@@ -19,7 +19,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=1; shift ;;
     --push) DO_PUSH=1; shift ;;
     --tag) TAG="${2:-latest}"; shift 2 ;;
-    --registry) REGISTRY="${2:-ghcr.io/a-l-l-a-h}"; shift 2 ;;
+    --registry) REGISTRY="${2:-localhost:5000}"; shift 2 ;;
     --repo-root) REPO_ROOT="${2:-}"; shift 2 ;;
     *) TARGET_SERVICES+=("$1"); shift ;;
   esac
@@ -73,15 +73,22 @@ for svc in "${TARGET_SERVICES[@]}"; do
     continue
   fi
 
-  echo "[$svc] Building $image_name from $svc_dir..."
+  build_context="$svc_dir"
+  build_file_args=()
+  if [[ "$svc" == "mw-mylove" ]]; then
+    build_context="$REPO_ROOT"
+    build_file_args=(-f "$dockerfile")
+  fi
+
+  echo "[$svc] Building $image_name from $build_context..."
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "  [DRY-RUN] docker build -t $image_name $svc_dir"
+    echo "  [DRY-RUN] docker build ${build_file_args[*]} -t $image_name $build_context"
     if [[ "$DO_PUSH" -eq 1 ]]; then
       echo "  [DRY-RUN] docker push $image_name"
     fi
     success_count=$((success_count + 1))
   else
-    docker build -t "$image_name" "$svc_dir"
+    docker build "${build_file_args[@]}" -t "$image_name" "$build_context"
     if [[ "$DO_PUSH" -eq 1 ]]; then
       echo "[$svc] Pushing $image_name..."
       docker push "$image_name"
