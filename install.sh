@@ -162,15 +162,18 @@ ensure_dependencies() {
   fi
 }
 
+BRANCH="${MW_STACK_BRANCH:-main}"
+
 sync_repo() {
   if [[ -d "$INSTALL_DIR/.git" ]]; then
-    echo "[mw-stack] Updating existing installation in $INSTALL_DIR..."
-    $SUDO git -C "$INSTALL_DIR" fetch --all --prune
-    $SUDO git -C "$INSTALL_DIR" pull --ff-only origin main
+    echo "[mw-stack] Updating existing installation in $INSTALL_DIR (branch: $BRANCH)..."
+    $SUDO git -C "$INSTALL_DIR" fetch origin "$BRANCH"
+    $SUDO git -C "$INSTALL_DIR" checkout -B "$BRANCH" "origin/$BRANCH"
+    $SUDO git -C "$INSTALL_DIR" reset --hard "origin/$BRANCH"
   else
-    echo "[mw-stack] Cloning $REPO_URL into $INSTALL_DIR..."
+    echo "[mw-stack] Cloning $REPO_URL ($BRANCH) into $INSTALL_DIR..."
     $SUDO mkdir -p "$(dirname "$INSTALL_DIR")"
-    $SUDO git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
+    $SUDO git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$INSTALL_DIR"
   fi
 }
 
