@@ -167,7 +167,7 @@ BRANCH="${MW_STACK_BRANCH:-main}"
 sync_repo() {
   if [[ -d "$INSTALL_DIR/.git" ]]; then
     echo "[mw-stack] Updating existing installation in $INSTALL_DIR (branch: $BRANCH)..."
-    $SUDO git -C "$INSTALL_DIR" fetch origin "$BRANCH"
+    $SUDO git -C "$INSTALL_DIR" fetch origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
     $SUDO git -C "$INSTALL_DIR" checkout -B "$BRANCH" "origin/$BRANCH"
     $SUDO git -C "$INSTALL_DIR" reset --hard "origin/$BRANCH"
   else
