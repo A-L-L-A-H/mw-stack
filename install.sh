@@ -9,6 +9,43 @@ WITH_TIER2_BACKUP=0
 MESH_NAME="${MW_MESH_NETWORK_NAME:-mw-mesh}"
 MESH_SECRET="${MW_MESH_NETWORK_SECRET:-}"
 
+# Image bootstrap configuration
+LOCAL_REGISTRY="${MW_IMAGE_REGISTRY:-localhost:5000}"
+IMAGE_TAG="${MW_IMAGE_TAG:-latest}"
+GHCR_ORG="${GHCR_ORG:-a-l-l-a-h}"
+GHCR_USER="${GHCR_USER:-A-L-L-A-H}"
+SRC_DIR_ROOT="${MW_SRC_DIR_ROOT:-/tmp/mw-src}"
+
+# Service -> GitHub source repo name (under A-L-L-A-H org) for local builds
+declare -A SRC_REPO=(
+  ["mw-echo"]="mw-echo"
+  ["mw-rid"]="mw-rid"
+  ["mw-lab"]="mw-lab"
+  ["mw-mission"]="mw-mission"
+  ["mw-cp"]="mw-cp"
+  ["mw-dock"]="mw-dock"
+  ["mw-design"]="mw-design"
+  ["mw-xv"]="mw-board"
+  ["mw-isp"]="mw-isp"
+  ["mw-corpus"]="mw-corpus"
+  ["mw-nexus"]="mw-nexus"
+  ["mw-lore"]="mw-lore"
+  ["mw-mylove"]="mw-mylove"
+  ["mw-studio"]="mw-studio"
+  ["mw-rocksoul-gateway"]="mw-rocksoul-gateway"
+  ["mw-rocksoul-core"]="mw-rocksoul-core"
+  ["mw-rocksoul-mcp"]="mw-rocksoul-mcp"
+  ["mw-rocksoul-sandbox"]="mw-rocksoul-sandbox"
+)
+
+# Public Docker Hub images (not built from source)
+is_public_image() {
+  case "$1" in
+    postgres|caddy|cloudflared) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 usage() {
   cat <<'EOF'
 MoonWitness Sovereign Fleet Installer (mw-stack)
@@ -16,7 +53,7 @@ MoonWitness Sovereign Fleet Installer (mw-stack)
 Usage:
   curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh | bash
   curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh | MW_PROFILE=ops bash
-  ./install.sh --profile lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|full [--dir /opt/mw-stack] [--no-start]
+  ./install.sh --profile lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full [--dir /opt/mw-stack] [--no-start]
 
 Options:
   --profile <name>   Fleet profile (lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full)
@@ -88,7 +125,7 @@ if [[ -z "$PROFILE" ]]; then
     echo "  6) epistemic  - mw-corpus + mw-nexus + mw-lore"
     echo "  7) rocksoul   - mw-rocksoul-gateway + core + mcp + sandbox (:4510-:4540)"
     echo "  8) business   - All-in-One VPS PaaS+ISP+Billing (<800MB core RAM)"
-    echo "  9) full       - all services + caddy proxy + cloudflared tunnel"
+    echo "  9) full       - all services + caddy + cloudflared"
     read -r -p "Profile [lite]: " selected_profile
     case "${selected_profile:-lite}" in
       1|lite) PROFILE="lite" ;;
@@ -108,8 +145,7 @@ if [[ -z "$PROFILE" ]]; then
 fi
 
 if [[ -z "$MESH_SECRET" ]]; then
-  MESH_SECRET="$(openssl rand -hex 32 2>/dev/null || od -An -N32 -tx1 /dev/urandom | tr -d " 
-")"
+  MESH_SECRET="$(openssl rand -hex 32 2>/dev/null || od -An -N32 -tx1 /dev/urandom | tr -d " \r\n")"
 fi
 
 validate_profile "$PROFILE"
@@ -193,8 +229,8 @@ generate_env() {
 
   $SUDO cp "$INSTALL_DIR/.env.example" "$env_file"
   $SUDO sed -i \
-    -e "s|^MW_PROFILE=.*|MW_PROFILE=${PROFILE}|"
-    -e "s|^MW_MESH_NETWORK_NAME=.*|MW_MESH_NETWORK_NAME=${MESH_NAME}|"
+    -e "s|^MW_PROFILE=.*|MW_PROFILE=${PROFILE}|" \
+    -e "s|^MW_MESH_NETWORK_NAME=.*|MW_MESH_NETWORK_NAME=${MESH_NAME}|" \
     -e "s|^MW_MESH_NETWORK_SECRET=.*|MW_MESH_NETWORK_SECRET=${MESH_SECRET}|" \
     -e "s|^MW_API_SECRET=.*|MW_API_SECRET=${api_secret}|" \
     -e "s|^MW_JWT_SECRET=.*|MW_JWT_SECRET=${jwt_secret}|" \
@@ -209,8 +245,110 @@ install_cli() {
   $SUDO install -m 0755 "$INSTALL_DIR/mwctl" /usr/local/bin/mwctl
 }
 
+ensure_local_registry() {
+  if ! $SUDO docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^mw-local-registry$'; then
+    if $SUDO docker ps -a --format '{{.Names}}' 2>/dev/null | grep -q '^mw-local-registry$'; then
+      echo "[mw-stack] Starting existing local registry container..."
+      $SUDO docker start mw-local-registry >/dev/null
+    else
+      echo "[mw-stack] Starting local registry at ${LOCAL_REGISTRY}..."
+      $SUDO docker run -d -p 5000:5000 --restart=always --name mw-local-registry registry:2 >/dev/null
+    fi
+  fi
+  local retries=30
+  while [[ $retries -gt 0 ]]; do
+    if curl -sf "http://127.0.0.1:5000/v2/" >/dev/null 2>&1; then
+      return 0
+    fi
+    retries=$((retries - 1))
+    sleep 1
+  done
+  echo "[mw-stack] ERROR: Local registry at ${LOCAL_REGISTRY} did not become ready." >&2
+  return 1
+}
+
+image_exists_locally() {
+  local image="$1"
+  $SUDO docker image inspect "$image" >/dev/null 2>&1
+}
+
+ghcr_login() {
+  local token="${GHCR_TOKEN:-}"
+  if [[ -z "$token" ]]; then
+    return 1
+  fi
+  echo "[mw-stack] Authenticating with ghcr.io as ${GHCR_USER}..."
+  printf '%s' "$token" | $SUDO docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null 2>&1
+}
+
+bootstrap_image() {
+  local service="$1"
+  local image="${LOCAL_REGISTRY}/${service}:${IMAGE_TAG}"
+
+  if image_exists_locally "$image"; then
+    echo "[mw-stack] ${service}: image already present in ${LOCAL_REGISTRY}"
+    return 0
+  fi
+
+  if ghcr_login; then
+    echo "[mw-stack] ${service}: pulling from ghcr.io/${GHCR_ORG}/${service}:${IMAGE_TAG}"
+    $SUDO docker pull "ghcr.io/${GHCR_ORG}/${service}:${IMAGE_TAG}" || {
+      echo "[mw-stack] ERROR: ghcr.io pull failed for ${service}. Verify GHCR_TOKEN has read access to ghcr.io/${GHCR_ORG}/${service}." >&2
+      return 1
+    }
+    $SUDO docker tag "ghcr.io/${GHCR_ORG}/${service}:${IMAGE_TAG}" "$image"
+    $SUDO docker push "$image" || {
+      echo "[mw-stack] ERROR: Failed to push ${service} to ${LOCAL_REGISTRY}. Ensure the local registry is reachable." >&2
+      return 1
+    }
+    echo "[mw-stack] ${service}: imported from GHCR into ${LOCAL_REGISTRY}"
+    return 0
+  fi
+
+  local repo="${SRC_REPO[$service]:-$service}"
+  local src_dir="${SRC_DIR_ROOT}/${service}"
+  echo "[mw-stack] ${service}: building from https://github.com/A-L-L-A-H/${repo}.git -> ${image}"
+  rm -rf "$src_dir"
+  git clone --depth 1 "https://github.com/A-L-L-A-H/${repo}.git" "$src_dir" || {
+    echo "[mw-stack] ERROR: Cannot clone https://github.com/A-L-L-A-H/${repo}.git for ${service}. Verify the repo exists and is public." >&2
+    return 1
+  }
+  $SUDO docker build -t "$image" "$src_dir" || {
+    echo "[mw-stack] ERROR: Docker build failed for ${service} from ${src_dir}. Check the Dockerfile and build context at https://github.com/A-L-L-A-H/${repo}." >&2
+    return 1
+  }
+  $SUDO docker push "$image" || {
+    echo "[mw-stack] ERROR: Docker push failed for ${image}. Ensure the local registry (${LOCAL_REGISTRY}) is running." >&2
+    return 1
+  }
+  rm -rf "$src_dir"
+  echo "[mw-stack] ${service}: built and pushed to ${LOCAL_REGISTRY}"
+}
+
+bootstrap_profile_images() {
+  local -a images=()
+  mapfile -t images < <($SUDO docker compose -f "$INSTALL_DIR/docker-compose.yml" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" config --images 2>/dev/null || true)
+
+  ensure_local_registry
+
+  for img in "${images[@]}"; do
+    [[ -z "$img" ]] && continue
+    local service
+    service="${img#*/}"
+    service="${service%%:*}"
+
+    is_public_image "$service" && continue
+
+    if [[ "$img" == "${LOCAL_REGISTRY}/"* ]]; then
+      bootstrap_image "$service" || return 1
+    fi
+  done
+}
+
 start_stack() {
-  echo "[mw-stack] Pulling GHCR images for profile '${PROFILE}'..."
+  echo "[mw-stack] Bootstrapping images for profile '${PROFILE}'..."
+  bootstrap_profile_images
+  echo "[mw-stack] Pulling images for profile '${PROFILE}'..."
   $SUDO docker compose -f "$INSTALL_DIR/docker-compose.yml" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" pull
   echo "[mw-stack] Starting MoonWitness fleet (profile: ${PROFILE})..."
   $SUDO docker compose -f "$INSTALL_DIR/docker-compose.yml" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" up -d --remove-orphans

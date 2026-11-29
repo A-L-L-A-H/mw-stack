@@ -65,3 +65,19 @@ jobs:
         run: |
           # Check for common secret patterns
           ! grep -r -i -E '(api[_-]?key|secret[_-]?key|password|token)[[:space:]]*[:=][[:space:]]*[^[:space:]]+' --exclude-dir=.git --exclude="*.yml" --exclude="*.yaml" --exclude="*.md" . || echo "No obvious secrets found"
+
+  installer-test:
+    name: installer-test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Shell syntax check
+        run: |
+          find . -maxdepth 2 -name '*.sh' -not -path './node_modules/*' -print0 | xargs -0 -r bash -n
+
+      - name: Focused installer bootstrap test
+        run: |
+          bash tests/installer-bootstrap.test.sh
