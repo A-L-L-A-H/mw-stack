@@ -4,3 +4,5 @@ Caddyfile
 *.bak
 .DS_Store
 Thumbs.db
+.plan/
+test-results/

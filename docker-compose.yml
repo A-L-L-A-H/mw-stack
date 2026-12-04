@@ -82,7 +82,7 @@ services:
     container_name: mw-rid
     restart: unless-stopped
     mem_limit: 128m
-    profiles: ["id", "ops", "saas", "business", "full"]
+    profiles: ["paas-minimal", "id", "ops", "saas", "business", "full"]
     ports:
       - "${MW_RID_PORT:-4480}:4480"
     environment:
@@ -168,7 +168,7 @@ services:
     container_name: mw-cp
     restart: unless-stopped
     mem_limit: 128m
-    profiles: ["ops", "business", "full"]
+    profiles: ["paas-minimal", "ops", "business", "full"]
     ports:
       - "${MW_CP_PORT:-4440}:4440"
     environment:
@@ -201,7 +201,7 @@ services:
     container_name: mw-postgres
     restart: unless-stopped
     mem_limit: 384m
-    profiles: ["saas", "business", "full"]
+    profiles: ["paas-minimal", "saas", "business", "full"]
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-moonwitness}"
       POSTGRES_USER: "${POSTGRES_USER:-moonwitness}"
@@ -544,7 +544,7 @@ services:
     container_name: mw-caddy
     restart: unless-stopped
     mem_limit: 128m
-    profiles: ["proxy", "business", "full"]
+    profiles: ["paas-minimal", "proxy", "business", "full"]
     ports:
       - "80:80"
       - "443:443"

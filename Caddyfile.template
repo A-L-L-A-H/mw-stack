@@ -1,6 +1,9 @@
 {$MW_DOMAIN:mw.local} {
   reverse_proxy mw-echo:4310
 }
+paas.{$MW_DOMAIN:mw.local} {
+  reverse_proxy mw-cp:4440
+}
 board.{$MW_DOMAIN:mw.local} {
   reverse_proxy mw-board:3001
 }
