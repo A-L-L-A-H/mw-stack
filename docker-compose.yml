@@ -182,9 +182,6 @@ services:
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
     volumes:
       - mw_cp_data:/data
-    depends_on:
-      mw-echo:
-        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4440/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
