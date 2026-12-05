@@ -185,7 +185,10 @@ services:
       MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
       MW_API_SECRET: "${MW_API_SECRET:-}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
+      MW_SESSION_SECRET: "${MW_SESSION_SECRET:-}"
       MW_CADDY_ASK_TOKEN: "${MW_CADDY_ASK_TOKEN:-}"
+      MW_ENABLE_V21_ACTIVATION: "on"
+      MW_ENABLE_MWUI_EMBEDDED: "on"
     volumes:
       - mw_cp_data:/data
     healthcheck:
