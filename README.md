@@ -1,41 +1,226 @@
-# mw-stack — One-command installer and fleet orchestrator for the MoonWitness stack.
+# mw-stack
 
-**Repository:** `mw-stack` (canonical source: local mw-lab; GitHub is mirror-only) · **Stack:** Docker Compose v2 · Shell · PowerShell
+<div align="center">
 
-## What it does
+**Sovereign PaaS di VPS sendiri — satu perintah, mirip Coolify.**
 
-Provides composable deployment profiles, the mwctl operator CLI, Caddy/cloudflared edge routing, and fleet verification.
+[![CI](https://github.com/A-L-L-A-H/mw-stack/actions/workflows/ci.yml/badge.svg)](https://github.com/A-L-L-A-H/mw-stack/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## Quick start
+[English](#english) · [Bahasa Indonesia](#bahasa-indonesia)
 
-Run from a clean local checkout. Do not pipe an installer from GitHub; GitHub is only a mirror.
+</div>
+
+---
+
+## Bahasa Indonesia
+
+### Apa ini?
+
+`mw-stack` mengubah VPS kosong menjadi **PaaS pribadi** dengan satu perintah. Profile default `paas-minimal` menjalankan:
+
+| Service | Fungsi | Port |
+|---------|--------|------|
+| **mw-cp** | Control plane + UI (kelola aplikasi, domain, database) | `4440` |
+| **mw-rid** | Identity provider (OIDC) | `4480` |
+| **postgres** | Database sistem | internal |
+| **caddy** | Reverse proxy + HTTPS otomatis (on-demand TLS) | `80` / `443` |
+
+Cocok untuk: deploy aplikasi Docker, Git repo, atau Compose stack lewat UI — tanpa vendor lock-in.
+
+### Mulai dalam 60 detik
+
+**Butuh:** VPS Linux (root/sudo), DNS `A` record domain → IP VPS, dan `CNAME *` → domain.
 
 ```bash
-cp .env.example .env
-# Set non-default secrets in .env before starting services.
-./mwctl up ops
-./mwctl status
+curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh | bash
 ```
 
-## Verify
+Itu saja. Installer akan:
+1. Install Docker + Compose v2 (jika belum ada)
+2. Clone repo ke `/opt/mw-stack`
+3. Generate secrets (API, JWT, enkripsi, sesi, Caddy ask token)
+4. Pull image GHCR dan start stack
+
+Lalu buka `https://<domain-anda>` → buat akun owner pertama.
+
+> **Tanpa DNS?** Untuk testing lokal, set `MW_DOMAIN=mw.local` dan akses via IP + port `4440`.
+
+### Opsi lain
 
 ```bash
-docker compose config -q
+# Profile lain (opsional)
+MW_PROFILE=ops bash <(curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh)
+./install.sh --profile paas-minimal --dir /opt/mw-stack
+./install.sh --no-start          # hanya siapkan config, jalankan nanti
+
+# Installer khusus PaaS (domain wajib)
+curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/scripts/ops/deploy-paas-mvp.sh \
+  | bash -s -- --domain apps.example.com --email ops@example.com
+```
+
+### Komando harian
+
+```bash
+mwctl status              # lihat status container
+mwctl up paas-minimal     # start ulang stack
+mwctl logs mw-cp          # log control plane
+mwctl backup-all          # backup semua volume
+mwctl rotate-keys --dry-run
+```
+
+Atau langsung dengan Compose:
+
+```bash
+cd /opt/mw-stack
+docker compose -f docker-compose.yml -f docker-compose.proxy.yml --profile paas-minimal ps
+docker compose -f docker-compose.yml -f docker-compose.proxy.yml --profile paas-minimal logs -f
+```
+
+### Konfigurasi
+
+Semua ada di `/opt/mw-stack/.env` (mode `600`, secrets di-generate otomatis).
+
+| Variable | Default | Fungsi |
+|----------|---------|--------|
+| `MW_PROFILE` | `paas-minimal` | Profile aktif |
+| `MW_DOMAIN` | `mw.local` | Domain utama |
+| `MW_IMAGE_REGISTRY` | `ghcr.io/a-l-l-a-h` | Registry image |
+| `MW_CADDY_ASK_TOKEN` | auto | Token on-demand TLS |
+| `MW_CONTROL_SUBNET` | `172.18.0.0/16` | Subnet jaringan kontrol |
+| `MW_SESSION_SECRET` | auto | signing key sesi web |
+
+Detail lengkap: [.env.example](.env.example)
+
+### Profile tersedia
+
+`paas-minimal` (default) · `lite` · `id` · `ops` · `saas` · `isp` · `epistemic` · `portal` · `studio` · `rocksoul` · `business` · `tunnel` · `proxy` · `full`
+
+### Troubleshooting
+
+| Gejala | Penyebab umum | Solusi |
+|--------|---------------|--------|
+| Caddy TLS gagal | DNS belum pointing | Cek `dig +short A <domain>` |
+| `mw-cp` unhealthy | `curl` tidak ada di image | Image resmi sudah punya `curl`; `docker compose logs mw-cp` |
+| Image pull failed | GHCR private/rate-limit | Set `GHCR_TOKEN` atau ganti `MW_IMAGE_REGISTRY` |
+| Port 80/443 bentrok | Service lain | Stop nginx/apache atau ubah mapping di Compose |
+
+### Verifikasi lokal (developer)
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.proxy.yml --profile paas-minimal config -q
 bash -n install.sh
 bash -n mwctl
+bash -n scripts/ops/deploy-paas-mvp.sh
 ```
 
-## Configuration
+---
 
-- **Port:** Many (see profiles)
-- **Key configuration:** MW_PROFILE · MW_DOMAIN · .env
+## English
+
+### What is this?
+
+`mw-stack` turns a bare VPS into a **private PaaS** with one command. The default `paas-minimal` profile runs:
+
+| Service | Role | Port |
+|---------|------|------|
+| **mw-cp** | Control plane + UI (apps, domains, databases) | `4440` |
+| **mw-rid** | OIDC identity provider | `4480` |
+| **postgres** | System database | internal |
+| **caddy** | Reverse proxy + automatic HTTPS (on-demand TLS) | `80` / `443` |
+
+Use it to deploy Docker images, Git repos, or Compose stacks from a UI — no vendor lock-in.
+
+### Get started in 60 seconds
+
+**Requirements:** Linux VPS (root/sudo), DNS `A` record pointing to the VPS, and `CNAME *` → domain.
 
 ```bash
-mwctl up <profile>
-mwctl status
-mwctl verify
+curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh | bash
 ```
 
-## Notes
+That's it. The installer will:
+1. Install Docker + Compose v2 if missing
+2. Clone the repo to `/opt/mw-stack`
+3. Generate secrets (API, JWT, encryption, session, Caddy ask token)
+4. Pull GHCR images and start the stack
 
-Profiles include lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, tunnel, proxy, and full.
+Then open `https://<your-domain>` → create the first owner account.
+
+> **No DNS?** For local testing set `MW_DOMAIN=mw.local` and access via IP on port `4440`.
+
+### Other options
+
+```bash
+# Different profile (optional)
+MW_PROFILE=ops bash <(curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh)
+./install.sh --profile paas-minimal --dir /opt/mw-stack
+./install.sh --no-start          # configure only, start later
+
+# Dedicated PaaS installer (domain required)
+curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/scripts/ops/deploy-paas-mvp.sh \
+  | bash -s -- --domain apps.example.com --email ops@example.com
+```
+
+### Everyday commands
+
+```bash
+mwctl status              # container status
+mwctl up paas-minimal     # restart stack
+mwctl logs mw-cp          # control plane logs
+mwctl backup-all          # back up all volumes
+mwctl rotate-keys --dry-run
+```
+
+Or use Compose directly:
+
+```bash
+cd /opt/mw-stack
+docker compose -f docker-compose.yml -f docker-compose.proxy.yml --profile paas-minimal ps
+docker compose -f docker-compose.yml -f docker-compose.proxy.yml --profile paas-minimal logs -f
+```
+
+### Configuration
+
+Everything lives in `/opt/mw-stack/.env` (mode `600`, secrets generated automatically).
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `MW_PROFILE` | `paas-minimal` | Active profile |
+| `MW_DOMAIN` | `mw.local` | Base domain |
+| `MW_IMAGE_REGISTRY` | `ghcr.io/a-l-l-a-h` | Image registry |
+| `MW_CADDY_ASK_TOKEN` | auto | On-demand TLS token |
+| `MW_CONTROL_SUBNET` | `172.18.0.0/16` | Control network subnet |
+| `MW_SESSION_SECRET` | auto | Web session signing key |
+
+Full reference: [.env.example](.env.example)
+
+### Available profiles
+
+`paas-minimal` (default) · `lite` · `id` · `ops` · `saas` · `isp` · `epistemic` · `portal` · `studio` · `rocksoul` · `business` · `tunnel` · `proxy` · `full`
+
+### Troubleshooting
+
+| Symptom | Common cause | Fix |
+|---------|--------------|-----|
+| Caddy TLS fails | DNS not pointing yet | Check `dig +short A <domain>` |
+| `mw-cp` unhealthy | `curl` missing in image | Official image has `curl`; run `docker compose logs mw-cp` |
+| Image pull failed | Private GHCR / rate limit | Set `GHCR_TOKEN` or change `MW_IMAGE_REGISTRY` |
+| Port 80/443 in use | Another service | Stop nginx/apache or remap in Compose |
+
+### Local verification (developers)
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.proxy.yml --profile paas-minimal config -q
+bash -n install.sh
+bash -n mwctl
+bash -n scripts/ops/deploy-paas-mvp.sh
+```
+
+---
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
+
+**License:** [MIT](LICENSE)

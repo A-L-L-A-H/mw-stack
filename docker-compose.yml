@@ -1,7 +1,12 @@
 name: mw-stack
 
 networks:
-  mw-net:
+  mw-control:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${MW_CONTROL_SUBNET:-172.18.0.0/16}
+  mw-apps:
     driver: bridge
 
 volumes:
@@ -28,7 +33,7 @@ services:
   # LITE / OPS / FULL — Sovereign Core Node
   # ---------------------------------------------------------------------------
   mw-echo:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-echo:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-echo:${MW_IMAGE_TAG:-latest}
     container_name: mw-echo
     restart: unless-stopped
     mem_limit: 128m
@@ -67,22 +72,22 @@ services:
     volumes:
       - mw_echo_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4310/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4310/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4310/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
 
   # ---------------------------------------------------------------------------
   # ID / OPS / SAAS / FULL — Sovereign OIDC Identity Provider (mw-rid)
   # ---------------------------------------------------------------------------
   mw-rid:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-rid:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-rid:${MW_IMAGE_TAG:-latest}
     container_name: mw-rid
     restart: unless-stopped
     mem_limit: 128m
-    profiles: ["id", "ops", "saas", "business", "full"]
+    profiles: ["paas-minimal", "id", "ops", "saas", "business", "full"]
     ports:
       - "${MW_RID_PORT:-4480}:4480"
     environment:
@@ -95,18 +100,18 @@ services:
     volumes:
       - mw_rid_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4480/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4480/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4480/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
 
   # ---------------------------------------------------------------------------
   # OPS / FULL — Fleet Operations & Control Plane
   # ---------------------------------------------------------------------------
   mw-lab:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-lab:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-lab:${MW_IMAGE_TAG:-latest}
     container_name: mw-lab
     restart: unless-stopped
     profiles: ["ops", "full"]
@@ -127,15 +132,15 @@ services:
       mw-echo:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4400/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4400/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4400/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
 
   mw-mission:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-mission:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-mission:${MW_IMAGE_TAG:-latest}
     container_name: mw-mission
     restart: unless-stopped
     profiles: ["ops", "full"]
@@ -156,19 +161,19 @@ services:
       mw-echo:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4410/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4410/health >/dev/null 2>&1 || bash -c 'exec 3<>/dev/tcp/127.0.0.1/4410 && printf \"GET /health HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200\" <&3'"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4410/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4410/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
 
   mw-cp:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-cp:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-cp:${MW_IMAGE_TAG:-latest}
     container_name: mw-cp
     restart: unless-stopped
     mem_limit: 128m
-    profiles: ["ops", "business", "full"]
+    profiles: ["paas-minimal", "ops", "business", "full"]
     ports:
       - "${MW_CP_PORT:-4440}:4440"
     environment:
@@ -180,18 +185,16 @@ services:
       MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
       MW_API_SECRET: "${MW_API_SECRET:-}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
+      MW_CADDY_ASK_TOKEN: "${MW_CADDY_ASK_TOKEN:-}"
     volumes:
       - mw_cp_data:/data
-    depends_on:
-      mw-echo:
-        condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4440/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4440/healthz >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4440/healthz >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
 
   # ---------------------------------------------------------------------------
   # SAAS / FULL — Postgres + Dock + Design + Board
@@ -201,7 +204,7 @@ services:
     container_name: mw-postgres
     restart: unless-stopped
     mem_limit: 384m
-    profiles: ["saas", "business", "full"]
+    profiles: ["paas-minimal", "saas", "business", "full"]
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-moonwitness}"
       POSTGRES_USER: "${POSTGRES_USER:-moonwitness}"
@@ -214,10 +217,10 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
 
   mw-dock:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-dock:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-dock:${MW_IMAGE_TAG:-latest}
     container_name: mw-dock
     restart: unless-stopped
     profiles: ["saas", "business", "full"]
@@ -238,15 +241,16 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:3000/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   mw-design:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-design:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-design:${MW_IMAGE_TAG:-latest}
     container_name: mw-design
     restart: unless-stopped
     profiles: ["saas", "full"]
@@ -262,10 +266,11 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   mw-board:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-xv:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-xv:${MW_IMAGE_TAG:-latest}
     container_name: mw-board
     restart: unless-stopped
     mem_limit: 512m
@@ -287,13 +292,14 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   # ---------------------------------------------------------------------------
   # ISP / FULL — Sovereign ISP & RADIUS
   # ---------------------------------------------------------------------------
   mw-isp:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-isp:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-isp:${MW_IMAGE_TAG:-latest}
     container_name: mw-isp
     restart: unless-stopped
     mem_limit: 128m
@@ -314,18 +320,19 @@ services:
     volumes:
       - mw_isp_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8091/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:8091/health >/dev/null 2>&1 || bash -c 'exec 3<>/dev/tcp/127.0.0.1/8091 && printf \"GET /health HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200\" <&3'"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8091/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:8091/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   # ---------------------------------------------------------------------------
   # EPISTEMIC / FULL — Corpus + Nexus + Lore
   # ---------------------------------------------------------------------------
   mw-corpus:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-corpus:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-corpus:${MW_IMAGE_TAG:-latest}
     container_name: mw-corpus
     restart: unless-stopped
     profiles: ["epistemic", "full"]
@@ -337,10 +344,11 @@ services:
     volumes:
       - mw_corpus_data:/data
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   mw-nexus:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-nexus:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-nexus:${MW_IMAGE_TAG:-latest}
     container_name: mw-nexus
     restart: unless-stopped
     profiles: ["epistemic", "full"]
@@ -353,30 +361,32 @@ services:
     volumes:
       - mw_nexus_data:/data
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   mw-lore:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-lore:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-lore:${MW_IMAGE_TAG:-latest}
     container_name: mw-lore
     restart: unless-stopped
     profiles: ["epistemic", "full"]
     ports:
       - "${MW_LORE_PORT:-4450}:4450"
     environment:
-      PORT: "4450"
+      MW_LORE_PORT: "4450"
       MW_CORPUS_URL: "http://mw-corpus:4420"
       MW_NEXUS_URL: "http://mw-nexus:4430"
       MW_API_SECRET: "${MW_API_SECRET:-}"
     volumes:
       - mw_lore_data:/data
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   # ---------------------------------------------------------------------------
   # PORTAL / FULL — Flagship Public Web Portal (A-L-L-A-H.COM)
   # ---------------------------------------------------------------------------
   mw-mylove:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-mylove:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-mylove:${MW_IMAGE_TAG:-latest}
     container_name: mw-mylove
     restart: unless-stopped
     mem_limit: 128m
@@ -393,18 +403,19 @@ services:
       MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
       MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4460/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4460/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4460/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   # ---------------------------------------------------------------------------
   # STUDIO / FULL — Sovereign Studio & Mission Workspace
   # ---------------------------------------------------------------------------
   mw-studio:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-studio:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-studio:${MW_IMAGE_TAG:-latest}
     container_name: mw-studio
     restart: unless-stopped
     profiles: ["studio", "full"]
@@ -416,13 +427,14 @@ services:
       MW_ECHO_URL: "http://mw-echo:4310"
       MW_API_SECRET: "${MW_API_SECRET:-}"
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   # ---------------------------------------------------------------------------
   # ROCKSOUL / FULL — Rocksoul AI Gateway, Cognitive Core, MCP & Sandbox
   # ---------------------------------------------------------------------------
   mw-rocksoul-gateway:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-rocksoul-gateway:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-rocksoul-gateway:${MW_IMAGE_TAG:-latest}
     container_name: mw-rocksoul-gateway
     restart: unless-stopped
     mem_limit: 128m
@@ -445,15 +457,16 @@ services:
     volumes:
       - mw_rocksoul_gateway_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4510/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4510/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4510/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   mw-rocksoul-core:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-rocksoul-core:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-rocksoul-core:${MW_IMAGE_TAG:-latest}
     container_name: mw-rocksoul-core
     restart: unless-stopped
     profiles: ["rocksoul", "full"]
@@ -467,15 +480,16 @@ services:
       MW_ROCKSOUL_SANDBOX_URL: "http://mw-rocksoul-sandbox:4540"
       MW_API_SECRET: "${MW_API_SECRET:-}"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4520/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4520/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4520/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   mw-rocksoul-mcp:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-rocksoul-mcp:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-rocksoul-mcp:${MW_IMAGE_TAG:-latest}
     container_name: mw-rocksoul-mcp
     restart: unless-stopped
     profiles: ["rocksoul", "full"]
@@ -492,15 +506,16 @@ services:
       MW_CORPUS_URL: "http://mw-corpus:4420"
       MW_API_SECRET: "${MW_API_SECRET:-}"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4530/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4530/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4530/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   mw-rocksoul-sandbox:
-    image: ${MW_IMAGE_REGISTRY:-localhost:5000}/mw-rocksoul-sandbox:${MW_IMAGE_TAG:-latest}
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-rocksoul-sandbox:${MW_IMAGE_TAG:-latest}
     container_name: mw-rocksoul-sandbox
     restart: unless-stopped
     profiles: ["rocksoul", "full"]
@@ -515,12 +530,13 @@ services:
     volumes:
       - mw_rocksoul_sandbox_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4540/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4540/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4540/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   # ---------------------------------------------------------------------------
   # TUNNEL / FULL — Cloudflare Zero-Trust Tunnel
@@ -534,7 +550,8 @@ services:
     environment:
       TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:-}"
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
 
   # ---------------------------------------------------------------------------
   # PROXY / FULL — Caddy Automatic HTTPS Reverse Proxy
@@ -544,7 +561,7 @@ services:
     container_name: mw-caddy
     restart: unless-stopped
     mem_limit: 128m
-    profiles: ["proxy", "business", "full"]
+    profiles: ["paas-minimal", "proxy", "business", "full"]
     ports:
       - "80:80"
       - "443:443"
@@ -553,9 +570,12 @@ services:
       MW_DOMAIN: "${MW_DOMAIN:-mw.local}"
       MW_PORTAL_DOMAIN: "${MW_PORTAL_DOMAIN:-a-l-l-a-h.com}"
       MW_ACME_EMAIL: "${MW_ACME_EMAIL:-ops@mw.local}"
+      MW_CADDY_ASK_TOKEN: "${MW_CADDY_ASK_TOKEN:-}"
     volumes:
       - ./Caddyfile.template:/etc/caddy/Caddyfile:ro
       - mw_caddy_data:/data
       - mw_caddy_config:/config
     networks:
-      - mw-net
+      - mw-control
+      - mw-apps
+

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Registry = "localhost:5000",
+    [string]$Registry = "ghcr.io/a-l-l-a-h",
     [string]$Tag = "latest",
     [string[]]$Services = @(),
     [switch]$DryRun,
