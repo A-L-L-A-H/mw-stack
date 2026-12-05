@@ -12,4 +12,6 @@ paths = [
   '''(^|/)SECURITY\.md$''',
   '''(^|/)\.env\.example$''',
   '''(^|/)\.gitleaks\.toml$''',
+  # Test fixtures use deliberately fake secrets (e.g. initial-api-secret-0001).
+  '''(^|/)tests/''',
 ]
