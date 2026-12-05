@@ -17,6 +17,6 @@ jobs:
       - name: Validate JSON/YAML configs
         run: |
           find . -name '*.json' -exec python -m json.tool {} \; >/dev/null
-          find . -name '*.yml' -o -name '*.yaml' | xargs -r python -c 'import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]' _
+          find . -name '*.yml' -o -name '*.yaml' -print0 | xargs -0 -r python -c 'import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]'
       - name: Tag pushed
         run: echo "Tag ${{ github.ref_name }} validated and released"
