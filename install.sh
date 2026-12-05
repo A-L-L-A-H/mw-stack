@@ -225,11 +225,12 @@ generate_env() {
   fi
 
   echo "[mw-stack] Generating cryptographic secrets in $env_file..."
-  local api_secret jwt_secret enc_key pg_pass
+  local api_secret jwt_secret enc_key pg_pass session_secret
   api_secret="$(openssl rand -hex 24)"
   jwt_secret="$(openssl rand -hex 24)"
   enc_key="$(openssl rand -hex 24)"
   pg_pass="$(openssl rand -hex 24)"
+  session_secret="$(openssl rand -hex 32)"
 
   $SUDO cp "$INSTALL_DIR/.env.example" "$env_file"
   $SUDO sed -i \
@@ -239,9 +240,15 @@ generate_env() {
     -e "s|^MW_API_SECRET=.*|MW_API_SECRET=${api_secret}|" \
     -e "s|^MW_JWT_SECRET=.*|MW_JWT_SECRET=${jwt_secret}|" \
     -e "s|^MW_ENCRYPTION_KEY=.*|MW_ENCRYPTION_KEY=${enc_key}|" \
+    -e "s|^MW_SESSION_SECRET=.*|MW_SESSION_SECRET=${session_secret}|" \
     -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${pg_pass}|" \
     "$env_file"
   $SUDO chmod 600 "$env_file"
+}
+
+get_env() {
+  local file="$1" key="$2"
+  [[ -f "$file" ]] && awk -F= -v wanted="$key" '$1 == wanted { sub(/^[^=]*=/, ""); print; exit }' "$file" || true
 }
 
 install_cli() {
@@ -361,6 +368,48 @@ start_stack() {
   $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" up -d --remove-orphans
 }
 
+# Mint the single-use setup token and print the onboarding URL, so the
+# first-run flow is: install -> open URL -> register super user -> done.
+print_onboarding() {
+  local domain token
+  domain="$(get_env "$INSTALL_DIR/.env" MW_DOMAIN)"
+  [[ -n "$domain" ]] || domain="mw.local"
+
+  echo "[mw-stack] Waiting for mw-cp to become healthy..."
+  local retries=60
+  while [[ $retries -gt 0 ]]; do
+    if $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
+        exec -T mw-cp wget -qO- http://127.0.0.1:4440/healthz >/dev/null 2>&1 \
+        || $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
+        exec -T mw-cp curl -fsS http://127.0.0.1:4440/healthz >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+    retries=$((retries - 1))
+  done
+
+  token="$($SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
+    exec -T mw-cp mw-cp setup token --regenerate 2>/dev/null | grep -oE '[0-9a-f]{64}' | head -1 || true)"
+
+  cat <<EOF
+
+============================================================
+  MoonWitness PaaS is ready
+============================================================
+
+  1. Open:   https://paas.$domain/#setup
+  2. Paste:  ${token:-<token belum tersedia - jalankan: docker compose exec mw-cp mw-cp setup token --regenerate>}
+  3. Register your super user (name, email, password)
+  4. Done.
+
+  Token berlaku 10 menit dan hanya bisa dipakai sekali.
+
+  Manage:  mwctl status | mwctl logs mw-cp | mwctl backup-all
+============================================================
+
+EOF
+}
+
 ensure_dependencies
 ensure_docker
 sync_repo
@@ -369,6 +418,7 @@ install_cli
 
 if [[ "$SKIP_START" -eq 0 ]]; then
   start_stack
+  print_onboarding
 fi
 
 echo "[mw-stack] Deployment complete. Run 'mwctl status' to inspect the fleet."

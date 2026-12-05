@@ -261,14 +261,23 @@ verify_health() {
 
 # --- Print summary ---
 print_summary() {
+  local compose_files=(-f "$INSTALL_DIR/docker-compose.yml" -f "$INSTALL_DIR/docker-compose.proxy.yml")
+  local token
+  token="$($SUDO docker compose "${compose_files[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
+    exec -T mw-cp mw-cp setup token --regenerate 2>/dev/null | grep -oE '[0-9a-f]{64}' | head -1 || true)"
+
   cat <<EOF
 
 ============================================================
-✅  MoonWitness PaaS MVP installed successfully!
+✅  MoonWitness PaaS installed successfully!
 ============================================================
 
-Control Plane UI:  https://paas.$DOMAIN
-  (First visit → create owner account)
+  1. Open:   https://paas.$DOMAIN/#setup
+  2. Paste:  ${token:-<token belum tersedia - jalankan: docker compose exec mw-cp mw-cp setup token --regenerate>}
+  3. Register your super user (name, email, password)
+  4. Done.
+
+  Token berlaku 10 menit dan hanya bisa dipakai sekali.
 
 DNS Required:
   A     @          → <VPS_PUBLIC_IP>
@@ -284,11 +293,6 @@ CLI (mwctl):
   mwctl status
   mwctl backup-all
   mwctl rotate-keys --dry-run
-
-Next steps:
-  1. Open https://paas.$DOMAIN in browser → complete owner setup
-  2. Deploy an app: Docker image, Git repo, or Compose stack
-  3. Use Templates catalog for one-click databases & tools
 
 ============================================================
 EOF
