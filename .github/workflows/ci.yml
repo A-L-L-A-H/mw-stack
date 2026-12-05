@@ -103,7 +103,11 @@ jobs:
 
       - name: Basic security
         run: |
-          # Check for common secret patterns
-          if grep -r -i -E '(api[_-]?key|secret[_-]?key|password|token)[[:space:]]*[:=][[:space:]]*[^[:space:]]+' --exclude-dir=.git --exclude="*.yml" --exclude="*.yaml" --exclude="*.md" .; then
+          # Check for common secret patterns.
+          # Exclude shell variable references (${VAR:-}), placeholders (changeme_*),
+          # and test fixtures — gitleaks above is the authoritative scanner.
+          if grep -r -i -E '(api[_-]?key|secret[_-]?key|password|token)[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9_/+=-]{24,}' \
+            --exclude-dir=.git --exclude-dir=tests --exclude="*.yml" --exclude="*.yaml" --exclude="*.md" --exclude=".env.example" .; then
+            echo "::error::possible hardcoded secret detected"
             exit 1
           fi
