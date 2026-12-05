@@ -1,0 +1,15 @@
+title = "mw-stack gitleaks configuration"
+
+[extend]
+# Use the default rule set shipped with gitleaks.
+useDefault = true
+
+[allowlist]
+# Placeholder/example values in docs and .env.example are not real secrets.
+paths = [
+  '''(^|/)CONTRIBUTING\.md$''',
+  '''(^|/)README\.md$''',
+  '''(^|/)SECURITY\.md$''',
+  '''(^|/)\.env\.example$''',
+  '''(^|/)\.gitleaks\.toml$''',
+]
