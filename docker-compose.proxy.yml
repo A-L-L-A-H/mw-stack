@@ -22,12 +22,12 @@ services:
       NODES: "0"
       SERVICES: "0"
       TASKS: "0"
-      EXEC: "0"
+      EXEC: "1"
       SYSTEM: "0"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
-      - mw-net
+      - mw-control
 
   mw-cp:
     environment:
@@ -35,3 +35,17 @@ services:
     depends_on:
       docker-socket-proxy:
         condition: service_started
+    networks:
+      - mw-control
+
+  mw-rid:
+    networks:
+      - mw-control
+
+  caddy:
+    environment:
+      MW_CADDY_ASK_TOKEN: "${MW_CADDY_ASK_TOKEN:-}"
+    networks:
+      - mw-control
+      - mw-apps
+

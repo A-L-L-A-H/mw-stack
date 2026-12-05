@@ -7,7 +7,7 @@
 # Environment overrides:
 #   MW_STACK_REPO (default: https://github.com/A-L-L-A-H/mw-stack.git)
 #   MW_STACK_BRANCH (default: main)
-#   MW_IMAGE_REGISTRY (default: localhost:5000) — unused in paas-minimal (uses GHCR images)
+#   MW_IMAGE_REGISTRY (default: ghcr.io/a-l-l-a-h) — unused in paas-minimal (uses GHCR images)
 #   MW_IMAGE_TAG (default: latest)
 #
 # Requirements: Linux VPS with root/sudo, DNS A record for *.domain pointing to VPS IP.
@@ -179,6 +179,26 @@ prepare_env() {
   [[ -n "$rid_bs" ]] || rid_bs="$(random_secret 32)"
   set_env "$env_file" RID_BOOTSTRAP_SECRET "$rid_bs"
 
+  # Caddy on-demand TLS ask token (preserve if already set)
+  local caddy_token="$(get_env "$env_file" MW_CADDY_ASK_TOKEN)"
+  [[ -n "$caddy_token" ]] || caddy_token="$(random_secret 32)"
+  set_env "$env_file" MW_CADDY_ASK_TOKEN "$caddy_token"
+
+  # Dedicated web session signing secret (replaces legacy adminToken-derived key)
+  local session_secret="$(get_env "$env_file" MW_SESSION_SECRET)"
+  [[ -n "$session_secret" ]] || session_secret="$(random_secret 32)"
+  set_env "$env_file" MW_SESSION_SECRET "$session_secret"
+
+  # Image registry default (GHCR)
+  local reg="$(get_env "$env_file" MW_IMAGE_REGISTRY)"
+  [[ -n "$reg" ]] || reg="ghcr.io/a-l-l-a-h"
+  set_env "$env_file" MW_IMAGE_REGISTRY "$reg"
+
+  # Control-plane subnet (used by mw-cp Caddy ask handler)
+  local subnet="$(get_env "$env_file" MW_CONTROL_SUBNET)"
+  [[ -n "$subnet" ]] || subnet="172.18.0.0/16"
+  set_env "$env_file" MW_CONTROL_SUBNET "$subnet"
+
   $SUDO chmod 600 "$env_file"
   log ".env ready (secrets generated/preserved)."
 }
@@ -201,7 +221,7 @@ verify_health() {
   local retries=60
   local cp_healthy=0
   while [[ $retries -gt 0 ]]; do
-    if $SUDO docker compose "${compose_files[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" exec -T mw-cp wget -qO- http://127.0.0.1:4440/health >/dev/null 2>&1; then
+    if $SUDO docker compose "${compose_files[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" exec -T mw-cp curl -fsS http://127.0.0.1:4440/healthz >/dev/null 2>&1; then
       cp_healthy=1
       break
     fi
@@ -227,7 +247,7 @@ verify_health() {
   retries=10
   local caddy_up=0
   while [[ $retries -gt 0 ]]; do
-    if $SUDO docker compose "${compose_files[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" exec -T caddy wget -qO- http://127.0.0.1:2019/health >/dev/null 2>&1; then
+    if $SUDO docker compose "${compose_files[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" exec -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
       caddy_up=1
       break
     fi

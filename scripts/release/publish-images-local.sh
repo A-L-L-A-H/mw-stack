@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REGISTRY="${MW_DOCKER_REGISTRY:-localhost:5000}"
+REGISTRY="${MW_DOCKER_REGISTRY:-${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}}"
 TAG="${MW_IMAGE_TAG:-latest}"
 REPO_ROOT="${MW_REPO_ROOT:-/opt/mw-repos}"
 if [[ ! -d "$REPO_ROOT" && -d "Z:/repo" ]]; then

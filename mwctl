@@ -17,7 +17,7 @@ if [[ -f "$ENV_FILE" ]]; then
   set +a
 fi
 
-DEFAULT_PROFILE="${MW_PROFILE:-lite}"
+DEFAULT_PROFILE="${MW_PROFILE:-paas-minimal}"
 ECHO_URL="${MW_ECHO_URL:-http://127.0.0.1:${MW_ECHO_PORT:-4310}}"
 
 compose_cmd() {
@@ -72,7 +72,7 @@ cmd_save_images() {
     case "$1" in
       --profile|-p) profile="${2:-business}"; shift 2 ;;
       --output|-o) output_path="${2:-}"; shift 2 ;;
-      lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full)
+      paas-minimal|lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full)
         profile="$1"; shift ;;
       -h|--help)
         cat <<'EOF'
@@ -326,7 +326,7 @@ usage() {
 mwctl — MoonWitness Sovereign Fleet Operator CLI
 
 Usage:
-  mwctl up [profile]          Start stack (default: MW_PROFILE from .env or 'lite')
+  mwctl up [profile]          Start stack (default: MW_PROFILE from .env or 'paas-minimal')
   mwctl down                  Stop and remove running containers
   mwctl update [profile]      Pull latest GHCR images (uses GHCR_TOKEN if set) and recreate services
   mwctl login                 Authenticate Docker with ghcr.io using GHCR_TOKEN (no plaintext storage)

@@ -1,15 +1,28 @@
+{
+	admin 0.0.0.0:2019
+	on_demand_tls {
+		ask http://mw-cp:4440/paas/caddy/ask/{$MW_CADDY_ASK_TOKEN}
+	}
+}
+
 {$MW_DOMAIN:mw.local} {
-  reverse_proxy mw-echo:4310
+	reverse_proxy mw-echo:4310
 }
 paas.{$MW_DOMAIN:mw.local} {
-  reverse_proxy mw-cp:4440
+	reverse_proxy mw-cp:4440
+}
+*.paas.{$MW_DOMAIN:mw.local} {
+	reverse_proxy mw-cp:4440
+}
+{$MW_PORTAL_DOMAIN:a-l-l-a-h.com} {
+	reverse_proxy mw-cp:4440
 }
 board.{$MW_DOMAIN:mw.local} {
-  reverse_proxy mw-board:3001
+	reverse_proxy mw-board:3001
 }
 registry.{$MW_DOMAIN:mw.local} {
-  reverse_proxy oci-registry:5000
+	reverse_proxy oci-registry:5000
 }
 verdaccio.{$MW_DOMAIN:mw.local} {
-  reverse_proxy verdaccio:4873
+	reverse_proxy verdaccio:4873
 }

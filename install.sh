@@ -10,7 +10,7 @@ MESH_NAME="${MW_MESH_NETWORK_NAME:-mw-mesh}"
 MESH_SECRET="${MW_MESH_NETWORK_SECRET:-}"
 
 # Image bootstrap configuration
-LOCAL_REGISTRY="${MW_IMAGE_REGISTRY:-localhost:5000}"
+LOCAL_REGISTRY="${MW_LOCAL_REGISTRY:-localhost:5000}"
 IMAGE_TAG="${MW_IMAGE_TAG:-latest}"
 GHCR_ORG="${GHCR_ORG:-a-l-l-a-h}"
 GHCR_USER="${GHCR_USER:-A-L-L-A-H}"
@@ -53,10 +53,10 @@ MoonWitness Sovereign Fleet Installer (mw-stack)
 Usage:
   curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh | bash
   curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh | MW_PROFILE=ops bash
-  ./install.sh --profile lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full [--dir /opt/mw-stack] [--no-start]
+  ./install.sh --profile paas-minimal|lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full [--dir /opt/mw-stack] [--no-start]
 
 Options:
-  --profile <name>   Fleet profile (lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full)
+  --profile <name>   Fleet profile (paas-minimal, lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full)
   --dir <path>       Installation directory (default: /opt/mw-stack)
   --no-start         Install and configure without starting containers
   --with-tier2-backup Enable opt-in cloudflared Tier-2 backup
@@ -106,9 +106,9 @@ fi
 
 validate_profile() {
   case "$1" in
-    lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full) return 0 ;;
+    paas-minimal|lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full) return 0 ;;
     *)
-      echo "[mw-stack] Invalid profile '$1'. Allowed: lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full" >&2
+      echo "[mw-stack] Invalid profile '$1'. Allowed: paas-minimal, lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full" >&2
       exit 1
       ;;
   esac
@@ -117,30 +117,32 @@ validate_profile() {
 if [[ -z "$PROFILE" ]]; then
   if [[ -t 0 ]]; then
     echo "Select MoonWitness deployment profile:"
-    echo "  1) lite       - mw-echo core node (:4310)"
-    echo "  2) id         - mw-rid OIDC identity provider (:4480)"
-    echo "  3) ops        - mw-echo + mw-rid + mw-lab + mw-mission + mw-cp"
-    echo "  4) saas       - postgres + mw-rid + mw-dock + mw-design + mw-board"
-    echo "  5) isp        - mw-isp (:8091 + RADIUS UDP 1812/1813)"
-    echo "  6) epistemic  - mw-corpus + mw-nexus + mw-lore"
-    echo "  7) rocksoul   - mw-rocksoul-gateway + core + mcp + sandbox (:4510-:4540)"
-    echo "  8) business   - All-in-One VPS PaaS+ISP+Billing (<800MB core RAM)"
-    echo "  9) full       - all services + caddy + cloudflared"
-    read -r -p "Profile [lite]: " selected_profile
-    case "${selected_profile:-lite}" in
-      1|lite) PROFILE="lite" ;;
-      2|id) PROFILE="id" ;;
-      3|ops) PROFILE="ops" ;;
-      4|saas) PROFILE="saas" ;;
-      5|isp) PROFILE="isp" ;;
-      6|epistemic) PROFILE="epistemic" ;;
-      7|rocksoul) PROFILE="rocksoul" ;;
-      8|business) PROFILE="business" ;;
-      9|full) PROFILE="full" ;;
+    echo "  1) paas-minimal - PaaS MVP: mw-cp + mw-rid + postgres + caddy (RECOMMENDED)"
+    echo "  2) lite         - mw-echo core node (:4310)"
+    echo "  3) id           - mw-rid OIDC identity provider (:4480)"
+    echo "  4) ops          - mw-echo + mw-rid + mw-lab + mw-mission + mw-cp"
+    echo "  5) saas         - postgres + mw-rid + mw-dock + mw-design + mw-board"
+    echo "  6) isp          - mw-isp (:8091 + RADIUS UDP 1812/1813)"
+    echo "  7) epistemic    - mw-corpus + mw-nexus + mw-lore"
+    echo "  8) rocksoul     - mw-rocksoul-gateway + core + mcp + sandbox (:4510-:4540)"
+    echo "  9) business     - All-in-One VPS PaaS+ISP+Billing (<800MB core RAM)"
+    echo " 10) full         - all services + caddy + cloudflared"
+    read -r -p "Profile [paas-minimal]: " selected_profile
+    case "${selected_profile:-paas-minimal}" in
+      1|paas-minimal) PROFILE="paas-minimal" ;;
+      2|lite) PROFILE="lite" ;;
+      3|id) PROFILE="id" ;;
+      4|ops) PROFILE="ops" ;;
+      5|saas) PROFILE="saas" ;;
+      6|isp) PROFILE="isp" ;;
+      7|epistemic) PROFILE="epistemic" ;;
+      8|rocksoul) PROFILE="rocksoul" ;;
+      9|business) PROFILE="business" ;;
+      10|full) PROFILE="full" ;;
       *) PROFILE="$selected_profile" ;;
     esac
   else
-    PROFILE="lite"
+    PROFILE="paas-minimal"
   fi
 fi
 
@@ -199,6 +201,8 @@ ensure_dependencies() {
 }
 
 BRANCH="${MW_STACK_BRANCH:-main}"
+COMPOSE_FILES=(-f "$INSTALL_DIR/docker-compose.yml")
+[[ -f "$INSTALL_DIR/docker-compose.proxy.yml" ]] && COMPOSE_FILES+=(-f "$INSTALL_DIR/docker-compose.proxy.yml")
 
 sync_repo() {
   if [[ -d "$INSTALL_DIR/.git" ]]; then
@@ -326,6 +330,9 @@ bootstrap_image() {
 }
 
 bootstrap_profile_images() {
+  # paas-minimal uses GHCR images directly; no local registry bootstrap needed.
+  [[ "$PROFILE" == "paas-minimal" ]] && return 0
+
   local -a images=()
   mapfile -t images < <($SUDO docker compose -f "$INSTALL_DIR/docker-compose.yml" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" config --images 2>/dev/null || true)
 
@@ -349,9 +356,9 @@ start_stack() {
   echo "[mw-stack] Bootstrapping images for profile '${PROFILE}'..."
   bootstrap_profile_images
   echo "[mw-stack] Pulling images for profile '${PROFILE}'..."
-  $SUDO docker compose -f "$INSTALL_DIR/docker-compose.yml" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" pull
+  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" pull
   echo "[mw-stack] Starting MoonWitness fleet (profile: ${PROFILE})..."
-  $SUDO docker compose -f "$INSTALL_DIR/docker-compose.yml" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" up -d --remove-orphans
+  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" up -d --remove-orphans
 }
 
 ensure_dependencies
