@@ -1,0 +1,159 @@
+# LiteLLM proxy configuration — the AI catalog of record.
+#
+# Mounted read-only into both containers:
+#   * litellm  -> /app/config.yaml          (the engine)
+#   * mw-ai    -> /etc/mw-ai/litellm.config.yaml (catalog validation + CP views)
+#
+# Rules of this file:
+#   1. `mw_free_eligible: true` is an explicit promise that the model can be
+#      used without payment. A provider's free *trial* does not qualify.
+#   2. Anything reachable from `mw-free` (directly or via router fallbacks) must
+#      be free-eligible. MW AI refuses to start otherwise.
+#   3. Credentials come from environment variables only. No secret in this file.
+#
+# Aliases are stable public names; upstream model ids may change underneath.
+
+model_list:
+  # --- mw-free: free-eligible models only --------------------------------
+  - model_name: mw-free
+    litellm_params:
+      model: openrouter/google/gemini-2.0-flash-exp:free
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mw_free_eligible: true
+      tags: [free, fast]
+
+  - model_name: mw-free
+    litellm_params:
+      model: groq/llama-3.1-8b-instant
+      api_key: os.environ/GROQ_API_KEY
+    model_info:
+      mw_free_eligible: true
+      tags: [free, fast]
+
+  - model_name: mw-free
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+    model_info:
+      mw_free_eligible: true
+      tags: [free, general]
+
+  # --- mw-fast: low latency ----------------------------------------------
+  - model_name: mw-fast
+    litellm_params:
+      model: groq/llama-3.1-8b-instant
+      api_key: os.environ/GROQ_API_KEY
+    model_info:
+      mw_free_eligible: true
+      tags: [fast]
+
+  - model_name: mw-fast
+    litellm_params:
+      model: openrouter/google/gemini-2.0-flash-exp:free
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mw_free_eligible: true
+      tags: [fast]
+
+  # --- mw-general: balanced ----------------------------------------------
+  - model_name: mw-general
+    litellm_params:
+      model: gemini/gemini-2.0-flash
+      api_key: os.environ/GEMINI_API_KEY
+    model_info:
+      mw_free_eligible: false
+      tags: [general]
+
+  - model_name: mw-general
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+    model_info:
+      mw_free_eligible: true
+      tags: [general]
+
+  # --- mw-code: coding-oriented ------------------------------------------
+  - model_name: mw-code
+    litellm_params:
+      model: openrouter/qwen/qwen-2.5-coder-32b-instruct
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mw_free_eligible: false
+      tags: [code]
+
+  - model_name: mw-code
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+    model_info:
+      mw_free_eligible: true
+      tags: [code]
+
+  # --- mw-reason: reasoning-oriented -------------------------------------
+  - model_name: mw-reason
+    litellm_params:
+      model: openrouter/deepseek/deepseek-r1
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mw_free_eligible: false
+      tags: [reasoning]
+
+  - model_name: mw-reason
+    litellm_params:
+      model: gemini/gemini-2.0-flash
+      api_key: os.environ/GEMINI_API_KEY
+    model_info:
+      mw_free_eligible: false
+      tags: [reasoning]
+
+  # --- mw-auto: automatic routing ----------------------------------------
+  - model_name: mw-auto
+    litellm_params:
+      model: gemini/gemini-2.0-flash
+      api_key: os.environ/GEMINI_API_KEY
+    model_info:
+      mw_free_eligible: false
+      tags: [auto]
+
+  - model_name: mw-auto
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+    model_info:
+      mw_free_eligible: true
+      tags: [auto]
+
+  - model_name: mw-auto
+    litellm_params:
+      model: openrouter/google/gemini-2.0-flash-exp:free
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mw_free_eligible: true
+      tags: [auto]
+
+router_settings:
+  routing_strategy: simple-shuffle
+  num_retries: 2
+  retry_after: 2
+  allowed_fails: 2
+  cooldown_time: 30
+  # Fallbacks are model_name -> model_name. mw-free intentionally has no
+  # fallback: when free capacity is exhausted the caller must get a clear
+  # error, never a paid model.
+  fallbacks:
+    - mw-auto: [mw-free]
+    - mw-fast: [mw-free]
+    - mw-general: [mw-free]
+    - mw-code: [mw-free]
+    - mw-reason: [mw-free]
+
+litellm_settings:
+  drop_params: true
+  request_timeout: 120
+  set_verbose: false
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: false

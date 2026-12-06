@@ -97,6 +97,7 @@ services:
       MW_RID_DB_PATH: "/data/rid.sqlite"
       MW_RID_BOOTSTRAP_SECRET: "${RID_BOOTSTRAP_SECRET:-}"
       MW_RID_COOKIE_SECRET: "${MW_JWT_SECRET:-}"
+      MW_RID_SIGNING_KEY_PATH: "/data/rid-signing-key.pem"
     volumes:
       - mw_rid_data:/data
     healthcheck:
@@ -183,6 +184,12 @@ services:
       MW_RID_URL: "http://mw-rid:4480"
       MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
       MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
+      # AI: CP is the only authorized entry point. It reads the LiteLLM
+      # catalog for aliases/policy and proxies requests with the master key,
+      # which never leaves the server.
+      MW_AI_URL: "http://litellm:4000"
+      MW_AI_CONFIG_PATH: "/etc/mw-ai/litellm.config.yaml"
+      MW_LITELLM_MASTER_KEY: "${MW_LITELLM_MASTER_KEY:?MW_LITELLM_MASTER_KEY is required}"
       MW_API_SECRET: "${MW_API_SECRET:-}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
       MW_SESSION_SECRET: "${MW_SESSION_SECRET:-}"
@@ -191,6 +198,14 @@ services:
       MW_ENABLE_MWUI_EMBEDDED: "on"
     volumes:
       - mw_cp_data:/data
+      # Same catalog file LiteLLM runs with: CP validates it and enforces the
+      # mw-free policy from the exact configuration the engine uses.
+      - ./litellm.config.yaml:/etc/mw-ai/litellm.config.yaml:ro
+    depends_on:
+      litellm:
+        condition: service_started
+      mw-rid:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4440/healthz >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4440/healthz >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -200,7 +215,11 @@ services:
       - mw-control
 
   # ---------------------------------------------------------------------------
-  # SAAS / FULL — Postgres + Dock + Design + Board
+  # PAAS-MINIMAL / SAAS / BUSINESS / FULL — Shared PostgreSQL
+  #
+  # One instance, one logical database, three isolated schemas (cp/rid/ai) and
+  # three least-privilege roles. Provisioning is idempotent and runs both on a
+  # fresh volume (entrypoint hook) and on upgrade (installer / mwctl).
   # ---------------------------------------------------------------------------
   postgres:
     image: postgres:16-alpine
@@ -209,19 +228,69 @@ services:
     mem_limit: 384m
     profiles: ["paas-minimal", "saas", "business", "full"]
     environment:
-      POSTGRES_DB: "${POSTGRES_DB:-moonwitness}"
+      POSTGRES_DB: "${POSTGRES_DB:-mw_platform}"
       POSTGRES_USER: "${POSTGRES_USER:-moonwitness}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-moonwitness}"
+      MW_DB_CP_PASSWORD: "${MW_DB_CP_PASSWORD:-}"
+      MW_DB_RID_PASSWORD: "${MW_DB_RID_PASSWORD:-}"
+      MW_DB_AI_PASSWORD: "${MW_DB_AI_PASSWORD:-}"
     volumes:
       - mw_postgres_data:/var/lib/postgresql/data
+      # Creates cp/rid/ai schemas + mw_cp/mw_rid/mw_ai roles on first boot.
+      - ./scripts/provision-db.sh:/docker-entrypoint-initdb.d/10-mw-schemas.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-moonwitness} -d ${POSTGRES_DB:-moonwitness}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-moonwitness} -d ${POSTGRES_DB:-mw_platform}"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
       - mw-control
 
+  # ---------------------------------------------------------------------------
+  # AI / PAAS-MINIMAL / BUSINESS / FULL — LiteLLM engine (internal only)
+  #
+  # Official image, pinned by digest (never `latest`). Owns routing, retries,
+  # fallbacks, provider adapters, streaming and spend accounting. The catalog
+  # is the mounted config file; provider keys come from the environment.
+  # No published port and no Caddy route: only MW AI can reach it.
+  # ---------------------------------------------------------------------------
+  litellm:
+    image: ${MW_LITELLM_IMAGE:-ghcr.io/berriai/litellm-database}@${MW_LITELLM_DIGEST:-sha256:0b9a8c762e63f221150fb75c8b2d67ceaa964c967c5cb31bd1de97bc40decf31}
+    container_name: mw-litellm
+    restart: unless-stopped
+    mem_limit: 512m
+    profiles: ["paas-minimal", "business", "full"]
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
+    environment:
+      LITELLM_MASTER_KEY: "${MW_LITELLM_MASTER_KEY:?MW_LITELLM_MASTER_KEY is required}"
+      LITELLM_SALT_KEY: "${MW_LITELLM_SALT_KEY:?MW_LITELLM_SALT_KEY is required}"
+      DATABASE_URL: "postgresql://mw_ai:${MW_DB_AI_PASSWORD:?MW_DB_AI_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-mw_platform}"
+      STORE_MODEL_IN_DB: "False"
+      LITELLM_LOG: "${MW_LITELLM_LOG_LEVEL:-INFO}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      NVIDIA_NIM_API_KEY: "${NVIDIA_NIM_API_KEY:-}"
+      KILO_API_KEY: "${KILO_API_KEY:-}"
+    volumes:
+      - ./litellm.config.yaml:/app/config.yaml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=5).status == 200 else 1)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - mw-control
+
+  # ---------------------------------------------------------------------------
+  # SAAS / FULL — Dock + Design + Board
+  # ---------------------------------------------------------------------------
   mw-dock:
     image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-dock:${MW_IMAGE_TAG:-latest}
     container_name: mw-dock
@@ -231,7 +300,7 @@ services:
       - "${MW_DOCK_PORT:-3000}:3000"
     environment:
       PORT: "3000"
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-moonwitness}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-mw_platform}"
       MW_ECHO_URL: "http://mw-echo:4310"
       MW_MISSION_URL: "http://mw-mission:4410"
       MW_RID_URL: "http://mw-rid:4480"
@@ -261,7 +330,7 @@ services:
       - "${MW_DESIGN_PORT:-8080}:8080"
     environment:
       PORT: "8080"
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-moonwitness}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-mw_platform}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
     volumes:
       - mw_design_data:/data
@@ -282,7 +351,7 @@ services:
       - "${MW_BOARD_PORT:-3001}:3001"
     environment:
       PORT: "3001"
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-moonwitness}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-mw_platform}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
       MW_DOCK_URL: "http://mw-dock:3000"
       MW_CP_URL: "http://mw-cp:4440"
