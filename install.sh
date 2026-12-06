@@ -392,25 +392,24 @@ bootstrap_profile_images() {
 }
 
 ensure_rid_signing_key() {
-  # mw-rid requires a persistent RSA key at MW_RID_SIGNING_KEY_PATH.
-  # The compose file mounts /data/rid-signing-key.pem from the mw_rid_data volume.
-  # If the key doesn't exist in the volume, generate a new one.
+  # mw-rid fails closed without a persistent RSA key at /data/rid-signing-key.pem
+  # (mw_rid_data volume). Compose resolves the volume name for us, so we run the
+  # helper inside the service itself instead of guessing the project prefix.
+  case "$PROFILE" in
+    paas-minimal|id|ops|saas|business|full) ;;
+    *) return 0 ;;
+  esac
   echo "[mw-stack] Ensuring mw-rid signing key exists..."
-  if ! $SUDO docker run --rm -v mw-stack_mw_rid_data:/data alpine ls /data/rid-signing-key.pem >/dev/null 2>&1; then
-    echo "[mw-stack] Generating RSA signing key for mw-rid..."
-    local key_pem
-    key_pem="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out - 2>/dev/null)"
-    printf '%s\n' "$key_pem" | $SUDO docker run -i --rm -v mw-stack_mw_rid_data:/data alpine sh -c 'cat > /data/rid-signing-key.pem'
-    $SUDO docker run --rm -v mw-stack_mw_rid_data:/data alpine chmod 600 /data/rid-signing-key.pem
-  else
-    echo "[mw-stack] mw-rid signing key already present in volume."
-  fi
+  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
+    run --rm --no-deps -T --entrypoint sh mw-rid -c \
+    'if [ ! -s /data/rid-signing-key.pem ]; then cat > /data/rid-signing-key.pem && chmod 600 /data/rid-signing-key.pem && echo GENERATED; else echo PRESENT; fi' \
+    < <(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)
 }
 
 start_stack() {
   echo "[mw-stack] Bootstrapping images for profile '${PROFILE}'..."
-  ensure_rid_signing_key
   bootstrap_profile_images
+  ensure_rid_signing_key
   echo "[mw-stack] Pulling images for profile '${PROFILE}'..."
   # Force local registry for pull
   local env_file="$INSTALL_DIR/.env"
