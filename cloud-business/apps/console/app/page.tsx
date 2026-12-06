@@ -140,7 +140,7 @@ export default async function Home() {
           <section className="service-group">
             <div className="section-heading"><div><span className="eyebrow">LOGTO ORGANIZATION MEMBERSHIP</span><h2>Your organizations</h2></div><span className="section-count">{organizations.length.toString().padStart(2, "0")} WORKSPACES</span></div>
             <div className="service-grid">
-              {tenantData.map(({ organizationId, resources, jobs, quotas, error }) => {
+              {tenantData.map(({ organizationId, resources, jobs, quotas, usage, error }) => {
                 const memberRoles = organizationRoles
                   .filter((entry) => entry.startsWith(organizationId + ":"))
                   .map((entry) => entry.slice(organizationId.length + 1));
