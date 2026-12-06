@@ -13,7 +13,7 @@ volumes:
   valkey_data:
   traefik_letsencrypt:
   logto_connectors:
-  bifrost_data:
+  omniroute_data:
   forgejo_data:
   prometheus_data:
   grafana_data:
@@ -99,9 +99,7 @@ services:
       DOCKER_API_URL: http://socket-proxy:2375
       COOLIFY_BASE_URL: ${COOLIFY_BASE_URL:-}
       COOLIFY_API_TOKEN: ${COOLIFY_API_TOKEN:-}
-      BIFROST_BASE_URL: ${BIFROST_BASE_URL:-http://bifrost:8080}
       PROMETHEUS_BASE_URL: ${PROMETHEUS_BASE_URL:-http://prometheus:9090}
-      BIFROST_READ_VIRTUAL_KEY: ${BIFROST_READ_VIRTUAL_KEY:-}
       INTEGRATION_TIMEOUT_MS: ${INTEGRATION_TIMEOUT_MS:-5000}
       CLOUD_API_INTERNAL_TOKEN: ${CLOUD_API_INTERNAL_TOKEN:?CLOUD_API_INTERNAL_TOKEN is required}
       DATABASE_URL: postgres://cloud_api:${CLOUD_API_DB_PASSWORD:?CLOUD_API_DB_PASSWORD is required}@postgres:5432/cloud_business
@@ -111,7 +109,7 @@ services:
       PROVISIONING_ENABLED: ${PROVISIONING_ENABLED:-false}
       AI_PROVISIONING_ENABLED: ${AI_PROVISIONING_ENABLED:-false}
       AI_PUBLIC_ENABLED: ${AI_PUBLIC_ENABLED:-false}
-      BIFROST_KEY_ENCRYPTION_KEY: ${BIFROST_KEY_ENCRYPTION_KEY:-}
+      OMNIROUTE_KEY_ENCRYPTION_KEY: ${OMNIROUTE_KEY_ENCRYPTION_KEY:-}
       AI_PUBLIC_BASE_URL: ${AI_PUBLIC_BASE_URL:-https://ai.example.com}
       GIT_HOST_ALLOWLIST: ${GIT_HOST_ALLOWLIST:-github.com,gitlab.com,codeberg.org}
       DEFAULT_MAX_APPLICATIONS: ${DEFAULT_MAX_APPLICATIONS:-3}
@@ -145,19 +143,18 @@ services:
       COOLIFY_BASE_URL: ${COOLIFY_BASE_URL:-}
       COOLIFY_WRITE_API_TOKEN: ${COOLIFY_WRITE_API_TOKEN:-}
       AI_PROVISIONING_ENABLED: ${AI_PROVISIONING_ENABLED:-false}
-      BIFROST_BASE_URL: ${BIFROST_BASE_URL:-http://bifrost:8080}
-      BIFROST_ADMIN_USERNAME: ${BIFROST_ADMIN_USERNAME:-}
-      BIFROST_ADMIN_PASSWORD: ${BIFROST_ADMIN_PASSWORD:-}
-      BIFROST_DEFAULT_PROVIDER_CONFIGS_JSON: ${BIFROST_DEFAULT_PROVIDER_CONFIGS_JSON:-[]}
+      OMNIROUTE_BASE_URL: ${OMNIROUTE_BASE_URL:-http://omniroute:20128}
+      OMNIROUTE_MANAGEMENT_TOKEN: ${OMNIROUTE_MANAGEMENT_TOKEN:-}
+      OMNIROUTE_ALLOWED_MODELS_JSON: ${OMNIROUTE_ALLOWED_MODELS_JSON:-[]}
+      OMNIROUTE_DEFAULT_REQUEST_LIMIT: ${OMNIROUTE_DEFAULT_REQUEST_LIMIT:-60}
+      OMNIROUTE_KEY_ENCRYPTION_KEY: ${OMNIROUTE_KEY_ENCRYPTION_KEY:-}
       DEFAULT_AI_MONTHLY_BUDGET_USD: ${DEFAULT_AI_MONTHLY_BUDGET_USD:-5}
-      BIFROST_DEFAULT_REQUEST_LIMIT: ${BIFROST_DEFAULT_REQUEST_LIMIT:-60}
-      BIFROST_DEFAULT_TOKEN_LIMIT: ${BIFROST_DEFAULT_TOKEN_LIMIT:-100000}
-      BIFROST_DEFAULT_MONTHLY_BUDGET_USD: ${BIFROST_DEFAULT_MONTHLY_BUDGET_USD:-5}
-      BIFROST_KEY_ENCRYPTION_KEY: ${BIFROST_KEY_ENCRYPTION_KEY:-}
       WORKER_POLL_MS: ${WORKER_POLL_MS:-1500}
       WORKER_MAX_ATTEMPTS: ${WORKER_MAX_ATTEMPTS:-5}
     depends_on:
       postgres:
+        condition: service_healthy
+      omniroute:
         condition: service_healthy
     networks:
       - cloud-internal
@@ -265,28 +262,30 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  bifrost:
-    image: ${BIFROST_IMAGE}
+  omniroute:
+    image: ${OMNIROUTE_IMAGE:-diegosouzapw/omniroute:latest}
     restart: unless-stopped
+    stop_grace_period: 40s
     environment:
-      APP_HOST: 0.0.0.0
-      APP_PORT: 8080
-      BIFROST_CONFIG: /app/data/config.json
-      BIFROST_ADMIN_USERNAME: ${BIFROST_ADMIN_USERNAME:?BIFROST_ADMIN_USERNAME is required}
-      BIFROST_ADMIN_PASSWORD: ${BIFROST_ADMIN_PASSWORD:?BIFROST_ADMIN_PASSWORD is required}
-      BIFROST_ENCRYPTION_KEY: ${BIFROST_ENCRYPTION_KEY:?BIFROST_ENCRYPTION_KEY is required}
+      DATA_DIR: /app/data
+      PORT: "20128"
+      HOSTNAME: 0.0.0.0
+      REQUIRE_API_KEY: "true"
+      INITIAL_PASSWORD: ${OMNIROUTE_INITIAL_PASSWORD:?OMNIROUTE_INITIAL_PASSWORD is required}
+      OMNIROUTE_WS_BRIDGE_SECRET: ${OMNIROUTE_WS_BRIDGE_SECRET:?OMNIROUTE_WS_BRIDGE_SECRET is required}
+      OMNIROUTE_MEMORY_MB: ${OMNIROUTE_MEMORY_MB:-1024}
     ports:
-      - "127.0.0.1:${BIFROST_PORT:-8081}:8080"
+      - "127.0.0.1:${OMNIROUTE_PORT:-20129}:20128"
     volumes:
-      - bifrost_data:/app/data
-      - ./config/bifrost.json:/app/data/config.json:ro
+      - omniroute_data:/app/data
     labels:
       - "traefik.enable=${AI_PUBLIC_ENABLED:-false}"
+      - "traefik.docker.network=cloud-business-edge"
       - "traefik.http.routers.cloud-ai.rule=Host(`${AI_DOMAIN:-ai.example.com}`) && PathPrefix(`/v1/`)"
       - "traefik.http.routers.cloud-ai.entrypoints=websecure"
       - "traefik.http.routers.cloud-ai.tls.certresolver=le"
       - "traefik.http.routers.cloud-ai.service=cloud-ai"
-      - "traefik.http.services.cloud-ai.loadbalancer.server.port=8080"
+      - "traefik.http.services.cloud-ai.loadbalancer.server.port=20128"
     networks:
       - cloud-internal
       - cloud-edge
@@ -325,8 +324,6 @@ services:
       - --storage.tsdb.retention.time=15d
       - --web.enable-lifecycle
     environment:
-      BIFROST_ADMIN_USERNAME: ${BIFROST_ADMIN_USERNAME:?BIFROST_ADMIN_USERNAME is required}
-      BIFROST_ADMIN_PASSWORD: ${BIFROST_ADMIN_PASSWORD:?BIFROST_ADMIN_PASSWORD is required}
     ports:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
     volumes:
