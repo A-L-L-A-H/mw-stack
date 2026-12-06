@@ -105,7 +105,7 @@ The Next.js Console and Fastify API provide the customer/operator control plane.
 
 Application requests are executed by the Coolify adapter using an operator-managed project/environment binding per organization. AI gateway requests create OmniRoute inference API keys with explicit model allowlists, per-key request limits, and monthly USD budgets. Keys are encrypted at rest and can only be revealed by authorized organization members. AI cost, token, and request usage is imported from OmniRoute management analytics. The worker reconciles provider state and retries recoverable jobs.
 
-The optional public AI route exposes only Bifrost `/v1/*`; it is disabled by default. Bifrost management APIs, dashboards, Logto Admin, and other operator interfaces remain private. The Docker socket proxy is restricted to read-only inventory and is not used to provision workloads. All workload changes go through the owning provider API.
+The optional public AI route exposes only OmniRoute `/v1/*`; it is disabled by default. OmniRoute dashboard and `/api/*` management endpoints, Logto Admin, and other operator interfaces remain private. The Docker socket proxy is restricted to read-only inventory and is not used to provision workloads. All workload changes go through the owning provider API.
 
 This is a single-node Compose control plane, not yet a generally available managed cloud, global CDN, multi-region platform, or HA cluster. Self-service tenant creation, private Git credentials, build secrets, custom domains, resource deletion, non-AI usage metering, subscription billing, payment processing, and multi-node scheduling are not implemented.
 
