@@ -70,6 +70,7 @@ bash -n install.sh
 bash -n scripts/validate.sh
 bash -n scripts/backup.sh
 bash -n scripts/doctor.sh
+node -e "JSON.parse(require(\x27node:fs\x27).readFileSync(\x27config/bifrost.json\x27, \x27utf8\x27))"
 bash -n scripts/bind-tenant-provider.sh
 bash -n scripts/set-tenant-quota.sh
 node --check apps/api/src/server.js
