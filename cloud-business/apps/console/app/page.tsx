@@ -27,31 +27,35 @@ const apiHeaders = { "x-cloud-internal-token": process.env.CLOUD_API_INTERNAL_TO
 type TenantResource = { id: string; name: string; kind: string; status: string; provider?: string | null; providerStatus?: string | null; hasExternalResource?: boolean };
 type TenantJob = { id: string; resource_id: string; operation: string; status: string; attempts: number; last_error_code?: string | null; created_at: string };
 type TenantQuota = { applications: { used: number; limit: number }; aiGateways: { used: number; limit: number }; monthlyAiUsd: { limit: number } };
-type TenantResourceResponse = { resources: TenantResource[]; jobs: TenantJob[]; quotas: TenantQuota; error?: string };
+type TenantUsage = { upstreamRequests: number; inputTokens: number; outputTokens: number; totalTokens: number; costUsd: number; budgetUsd: number; remainingUsd: number };
+type TenantResourceResponse = { resources: TenantResource[]; jobs: TenantJob[]; quotas: TenantQuota; usage: TenantUsage; error?: string };
 
 async function getTenantResources(organizationId: string): Promise<TenantResourceResponse> {
   try {
     const token = await getOrganizationTokenRSC(logtoConfig, organizationId);
     const headers = { ...apiHeaders, Authorization: `Bearer ${token}` };
-    const [resourcesResponse, jobsResponse, quotasResponse] = await Promise.all([
+    const [resourcesResponse, jobsResponse, quotasResponse, usageResponse] = await Promise.all([
       fetch(`${apiUrl}/api/v1/tenant/resources`, { cache: "no-store", headers }),
       fetch(`${apiUrl}/api/v1/tenant/jobs`, { cache: "no-store", headers }),
-      fetch(`${apiUrl}/api/v1/tenant/quotas`, { cache: "no-store", headers })
+      fetch(`${apiUrl}/api/v1/tenant/quotas`, { cache: "no-store", headers }),
+      fetch(`${apiUrl}/api/v1/tenant/usage`, { cache: "no-store", headers })
     ]);
     if (!resourcesResponse.ok) {
       return {
         resources: [],
         jobs: [],
         quotas: { applications: { used: 0, limit: 0 }, aiGateways: { used: 0, limit: 0 }, monthlyAiUsd: { limit: 0 } },
+        usage: { upstreamRequests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0, budgetUsd: 0, remainingUsd: 0 },
         error: resourcesResponse.status === 403 ? "Missing resource:read permission" : "Tenant API unavailable"
       };
     }
     const resources = await resourcesResponse.json() as { resources: TenantResource[] };
     const jobs = jobsResponse.ok ? await jobsResponse.json() as { jobs: TenantJob[] } : { jobs: [] };
     const quotaResponse = quotasResponse.ok ? await quotasResponse.json() as { quotas: TenantQuota } : { quotas: { applications: { used: 0, limit: 0 }, aiGateways: { used: 0, limit: 0 }, monthlyAiUsd: { limit: 0 } } };
-    return { resources: resources.resources || [], jobs: jobs.jobs || [], quotas: quotaResponse.quotas };
+    const usage = usageResponse.ok ? await usageResponse.json() as TenantUsage : { upstreamRequests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0, budgetUsd: quotaResponse.quotas.monthlyAiUsd.limit, remainingUsd: quotaResponse.quotas.monthlyAiUsd.limit };
+    return { resources: resources.resources || [], jobs: jobs.jobs || [], quotas: quotaResponse.quotas, usage };
   } catch {
-    return { resources: [], jobs: [], quotas: { applications: { used: 0, limit: 0 }, aiGateways: { used: 0, limit: 0 }, monthlyAiUsd: { limit: 0 } }, error: "Organization token unavailable. Check the Logto API resource and organization role." };
+    return { resources: [], jobs: [], quotas: { applications: { used: 0, limit: 0 }, aiGateways: { used: 0, limit: 0 }, monthlyAiUsd: { limit: 0 } }, usage: { upstreamRequests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0, budgetUsd: 0, remainingUsd: 0 }, error: "Organization token unavailable. Check the Logto API resource and organization role." };
   }
 }
 
@@ -147,6 +151,7 @@ export default async function Home() {
                     resources={resources || []}
                     jobs={jobs || []}
                     quotas={quotas}
+                    usage={usage}
                     error={error}
                     roles={memberRoles}
                   />
