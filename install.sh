@@ -123,11 +123,11 @@ validate_profile() {
 if [[ -z "$PROFILE" ]]; then
   if [[ -t 0 ]]; then
     echo "Select MoonWitness deployment profile:"
-    echo "  1) paas-minimal - PaaS MVP: mw-cp + mw-rid + postgres + caddy (RECOMMENDED)"
+    echo "  1) paas-minimal - PaaS MVP: mw-cp + postgres + caddy + AI runtime (RECOMMENDED)"
     echo "  2) lite         - mw-echo core node (:4310)"
-    echo "  3) id           - mw-rid OIDC identity provider (:4480)"
-    echo "  4) ops          - mw-echo + mw-rid + mw-lab + mw-mission + mw-cp"
-    echo "  5) saas         - postgres + mw-rid + mw-dock + mw-design + mw-board"
+    echo "  3) id           - local mw-rid for RID development (:4480)"
+    echo "  4) ops          - mw-echo + mw-lab + mw-mission + mw-cp"
+    echo "  5) saas         - postgres + mw-dock + mw-design + mw-board"
     echo "  6) isp          - mw-isp (:8091 + RADIUS UDP 1812/1813)"
     echo "  7) epistemic    - mw-corpus + mw-nexus + mw-lore"
     echo "  8) rocksoul     - mw-rocksoul-gateway + core + mcp + sandbox (:4510-:4540)"
@@ -271,7 +271,6 @@ generate_env() {
   $SUDO sed -i \
     -e "s|^MW_DOMAIN=.*|MW_DOMAIN=${domain}|" \
     -e "s|^MW_ACME_EMAIL=.*|MW_ACME_EMAIL=${acme_email}|" \
-    -e "s|^MW_RID_ISSUER=.*|MW_RID_ISSUER=https://id.${domain}|" \
     -e "s|^MW_PROFILE=.*|MW_PROFILE=${PROFILE}|" \
     -e "s|^MW_MESH_NETWORK_NAME=.*|MW_MESH_NETWORK_NAME=${MESH_NAME}|" \
     -e "s|^MW_MESH_NETWORK_SECRET=.*|MW_MESH_NETWORK_SECRET=${MESH_SECRET}|" \
@@ -411,11 +410,13 @@ ensure_rid_signing_key() {
   # mw-rid fails closed without a persistent RSA key at /data/rid-signing-key.pem
   # (mw_rid_data volume). Compose resolves the volume name for us, so we run the
   # helper inside the service itself instead of guessing the project prefix.
+  # Production uses the Cloudflare Worker and its managed signing keys, so the
+  # local RSA key is only needed when developing RID itself.
   case "$PROFILE" in
-    paas-minimal|id|ops|saas|business|full) ;;
+    id) ;;
     *) return 0 ;;
   esac
-  echo "[mw-stack] Ensuring mw-rid signing key exists..."
+  echo "[mw-stack] Ensuring local mw-rid signing key exists..."
   $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
     run --rm --no-deps -T --entrypoint sh mw-rid -c \
     'if [ ! -s /data/rid-signing-key.pem ]; then cat > /data/rid-signing-key.pem && chmod 600 /data/rid-signing-key.pem && echo GENERATED; else echo PRESENT; fi' \

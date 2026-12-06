@@ -139,7 +139,7 @@ if [[ "$PHASE1" -eq 1 ]]; then
     echo "    Starting Phase 1 services (mw-rid + mw-echo)..."
     run_remote "cd '${REMOTE_STACK_DIR}' && ${REMOTE_SUDO}docker compose --profile id --profile lite up -d mw-rid mw-echo"
     echo "    Probing Phase 1 HTTPS health endpoints behind Caddy TLS..."
-    run_remote "curl -fsS -o /dev/null -w 'id.${DOMAIN}/healthz=%{http_code}\n' 'https://id.${DOMAIN}/healthz' && curl -fsS -o /dev/null -w 'echo.${DOMAIN}/healthz=%{http_code}\n' 'https://echo.${DOMAIN}/healthz'"
+    run_remote "curl -fsS -o /dev/null -w 'local-idp=%{http_code}\n' 'http://127.0.0.1:4480/health' && curl -fsS -o /dev/null -w 'echo.${DOMAIN}/healthz=%{http_code}\n' 'https://echo.${DOMAIN}/healthz'"
   else
     echo "    [--no-start] Phase 1 bundle staged & compose validated without starting containers."
   fi

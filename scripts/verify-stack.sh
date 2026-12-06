@@ -50,7 +50,7 @@ echo "$services" | sed 's/^/    /'
 echo
 
 # --- required services ------------------------------------------------------
-for svc in postgres mw-rid mw-cp mw-ai-runtime caddy; do
+for svc in postgres mw-cp mw-ai-runtime caddy; do
   if grep -qx "$svc" <<< "$services"; then pass "paas-minimal includes $svc"; else fail "paas-minimal missing $svc"; fi
 done
 
@@ -105,7 +105,7 @@ if grep -q 'POSTGRES_DB: mw_platform' <<< "$resolved"; then pass "single logical
 # --- ai opt-out removes the runtime, keeps the platform --------------------
 filtered="$(grep -vxE 'mw-ai-runtime' <<< "$services")"
 if grep -qx "mw-cp" <<< "$filtered" && ! grep -qx "mw-ai-runtime" <<< "$filtered"; then
-  pass "--without-ai leaves cp/rid/postgres/caddy intact"
+  pass "--without-ai leaves cp/postgres/caddy intact"
 else
   fail "--without-ai filtering would break the stack"
 fi
@@ -153,6 +153,44 @@ if [[ -z "$not_declared" ]]; then
   pass "the runtime env has no undeclared provider credentials"
 else
   fail "runtime env credentials absent from the catalog: ${not_declared//$'\n'/, }"
+fi
+
+# --- identity comes from one canonical issuer -------------------------------
+# Production identity is the Cloudflare Worker. A second production IdP in the
+# stack would mint tokens with a different issuer that consumers reject.
+if grep -qx "mw-rid" <<< "$services"; then
+  fail "a local mw-rid container is enabled in the production profile"
+else
+  pass "no local IdP in the production profile"
+fi
+if grep -A8 '^  mw-rid:' docker-compose.yml | grep -q 'profiles: \["id"\]'; then
+  pass "local mw-rid is restricted to the id development profile"
+else
+  fail "local mw-rid is not restricted to the id profile"
+fi
+
+issuer_values="$(grep -oE 'MW_RID_ISSUER: .+' <<< "$resolved" | sed 's/^MW_RID_ISSUER: *//' | sort -u)"
+if [[ -n "$issuer_values" && "$(wc -l <<< "$issuer_values")" -eq 1 ]]; then
+  pass "every service shares one RID issuer ($issuer_values)"
+else
+  fail "services disagree on MW_RID_ISSUER: ${issuer_values//$'\n'/, }"
+fi
+jwks_values="$(grep -oE 'MW_RID_JWKS_URL: .+' <<< "$resolved" | sed 's/^MW_RID_JWKS_URL: *//' | sort -u)"
+if [[ "$jwks_values" == "${issuer_values}/jwks" ]]; then
+  pass "JWKS URL is derived from the same issuer"
+else
+  fail "JWKS URL drifted from the issuer: ${jwks_values//$'\n'/, }"
+fi
+example_issuer="$(grep -E '^MW_RID_ISSUER=' .env.example | cut -d= -f2-)"
+if [[ "$example_issuer" == "$issuer_values" ]]; then
+  pass ".env.example matches the compose issuer default"
+else
+  fail ".env.example issuer ($example_issuer) differs from compose ($issuer_values)"
+fi
+if grep -qE 'MW_RID_(URL|ISSUER|JWKS_URL):.*mw-rid:4480' <<< "$resolved"; then
+  fail "a production service still points at the local mw-rid container"
+else
+  pass "no production service uses the local mw-rid address"
 fi
 
 # --- installer safety -------------------------------------------------------
