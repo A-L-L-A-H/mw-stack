@@ -23,7 +23,7 @@ Cloud Business is a single-node Compose bootstrap with a tenant-aware control pl
 - Create the Logto API resource matching LOGTO_API_RESOURCE and assign resource:read, resource:create, and resource:manage to the intended organization roles.
 - Create a Logto global cloud_admin role and assign it only to trusted platform operators.
 - Open the OmniRoute dashboard through SSH forwarding. Set the initial password, add upstream provider connections, and verify the provider/model catalog.
-- Create an OmniRoute Access Token with admin scope and set OMNIROUTE_MANAGEMENT_TOKEN in the protected .env. It is worker-only.
+- Create a dedicated OmniRoute API key with the `manage` scope and set OMNIROUTE_MANAGEMENT_TOKEN in the protected .env. It is worker-only.
 - Set OMNIROUTE_ALLOWED_MODELS_JSON to an explicit non-empty list of model IDs. Keep OmniRoute REQUIRE_API_KEY=true.
 - Keep OMNIROUTE_INITIAL_PASSWORD, OMNIROUTE_WS_BRIDGE_SECRET, OMNIROUTE_MANAGEMENT_TOKEN, and OMNIROUTE_KEY_ENCRYPTION_KEY in protected backups. Do not rotate the encryption key without re-encryption.
 - For each customer, create a dedicated Coolify project/environment and register it with scripts/bind-tenant-provider.sh.
