@@ -166,8 +166,12 @@ export async function reconcileProviderResources({ pool, adapter, limit = 50 }) 
 export async function reconcileBifrostUsage({ pool, prometheusBaseUrl, fetchImpl = fetch, now = Date.now() }) {
   if (!prometheusBaseUrl) return 0;
   const windowSeconds = 300;
-  const endSeconds = Math.floor(now / (windowSeconds * 1000)) * windowSeconds;
-  const startSeconds = endSeconds - 3600;
+  const endSeconds = Math.floor(now / (windowSeconds * 1000)) * windowSeconds - windowSeconds;
+  const cursorResult = await pool.query("SELECT last_window_end FROM tenant_usage_sync_state WHERE source = 'bifrost_prometheus'");
+  const lastWindowEnd = cursorResult.rows[0]?.last_window_end ? Math.floor(new Date(cursorResult.rows[0].last_window_end).getTime() / 1000) : null;
+  const startSeconds = lastWindowEnd
+    ? Math.max(lastWindowEnd - windowSeconds, endSeconds - 14 * 24 * 60 * 60)
+    : endSeconds - 24 * 60 * 60;
   const queries = {
     cost: "sum by (customer_id, virtual_key_id) (increase(bifrost_cost_total[5m]))",
     inputTokens: "sum by (customer_id, virtual_key_id) (increase(bifrost_input_tokens_total[5m]))",
@@ -238,11 +242,12 @@ export async function reconcileBifrostUsage({ pool, prometheusBaseUrl, fetchImpl
       totalTokens
     };
     const result = await pool.query(
-      "INSERT INTO tenant_usage_events (organization_id, resource_id, source, source_event_id, metric, quantity, unit, amount_usd, occurred_at, metadata) VALUES ($1, $2, 'bifrost_prometheus', $3, 'ai_usage_window', $4, 'upstream_request', $5, to_timestamp($6), $7::jsonb) ON CONFLICT (source, source_event_id) DO NOTHING",
+      "INSERT INTO tenant_usage_events (organization_id, resource_id, source, source_event_id, metric, quantity, unit, amount_usd, occurred_at, metadata) VALUES ($1, $2, 'bifrost_prometheus', $3, 'ai_usage_window', $4, 'upstream_request', $5, to_timestamp($6), $7::jsonb) ON CONFLICT (source, source_event_id) DO UPDATE SET quantity = EXCLUDED.quantity, amount_usd = EXCLUDED.amount_usd, metadata = EXCLUDED.metadata",
       [resource.organization_id, resource.id, eventId, upstreamRequests, window.cost, window.timestamp, JSON.stringify(metadata)]
     );
     inserted += result.rowCount || 0;
   }
+  await pool.query("INSERT INTO tenant_usage_sync_state (source, last_window_end) VALUES ('bifrost_prometheus', to_timestamp($1)) ON CONFLICT (source) DO UPDATE SET last_window_end = EXCLUDED.last_window_end, updated_at = now()", [endSeconds]);
   return inserted;
 }
 
