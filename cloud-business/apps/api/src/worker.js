@@ -163,6 +163,89 @@ export async function reconcileProviderResources({ pool, adapter, limit = 50 }) 
   return changed;
 }
 
+export async function reconcileBifrostUsage({ pool, prometheusBaseUrl, fetchImpl = fetch, now = Date.now() }) {
+  if (!prometheusBaseUrl) return 0;
+  const windowSeconds = 300;
+  const endSeconds = Math.floor(now / (windowSeconds * 1000)) * windowSeconds;
+  const startSeconds = endSeconds - 3600;
+  const queries = {
+    cost: "sum by (customer_id, virtual_key_id) (increase(bifrost_cost_total[5m]))",
+    inputTokens: "sum by (customer_id, virtual_key_id) (increase(bifrost_input_tokens_total[5m]))",
+    outputTokens: "sum by (customer_id, virtual_key_id) (increase(bifrost_output_tokens_total[5m]))",
+    upstreamRequests: "sum by (customer_id, virtual_key_id) (increase(bifrost_upstream_requests_total[5m]))"
+  };
+  const results = await Promise.all(Object.entries(queries).map(async ([metric, query]) => {
+    const params = new URLSearchParams({
+      query,
+      start: String(startSeconds),
+      end: String(endSeconds),
+      step: String(windowSeconds)
+    });
+    const response = await fetchImpl(prometheusBaseUrl.replace(/\/$/, "") + "/api/v1/query_range?" + params);
+    if (!response.ok) {
+      const error = new Error("Prometheus usage query failed");
+      error.code = "prometheus_http_" + response.status;
+      error.retryable = true;
+      throw error;
+    }
+    const payload = await response.json();
+    if (payload?.status !== "success" || !Array.isArray(payload?.data?.result)) {
+      const error = new Error("Prometheus returned an invalid usage response");
+      error.code = "prometheus_invalid_usage_response";
+      error.retryable = true;
+      throw error;
+    }
+    return [metric, payload.data.result];
+  }));
+
+  const windows = new Map();
+  for (const [metricName, seriesList] of results) {
+    for (const series of seriesList) {
+      const customerId = series.metric?.customer_id;
+      const virtualKeyId = series.metric?.virtual_key_id;
+      if (!customerId || !virtualKeyId || !Array.isArray(series.values)) continue;
+      for (const [timestamp, rawValue] of series.values) {
+        const value = Number(rawValue);
+        if (!Number.isFinite(value) || value <= 0) continue;
+        const key = customerId + ":" + virtualKeyId + ":" + Number(timestamp);
+        const window = windows.get(key) || {
+          customerId, virtualKeyId, timestamp: Number(timestamp),
+          cost: 0, inputTokens: 0, outputTokens: 0, upstreamRequests: 0
+        };
+        window[metricName] += value;
+        windows.set(key, window);
+      }
+    }
+  }
+
+  const resources = await pool.query(
+    "SELECT id, organization_id, external_id FROM tenant_resources WHERE provider = 'bifrost' AND external_id IS NOT NULL"
+  );
+  const resourceByKey = new Map(resources.rows.map((row) => [row.external_id, row]));
+  let inserted = 0;
+  for (const window of windows.values()) {
+    const resource = resourceByKey.get(window.virtualKeyId);
+    if (!resource) continue;
+    const totalTokens = Math.round(window.inputTokens + window.outputTokens);
+    const upstreamRequests = Math.round(window.upstreamRequests);
+    const eventId = window.customerId + ":" + window.virtualKeyId + ":" + window.timestamp;
+    const metadata = {
+      customerId: window.customerId,
+      virtualKeyId: window.virtualKeyId,
+      upstreamRequests,
+      inputTokens: Math.round(window.inputTokens),
+      outputTokens: Math.round(window.outputTokens),
+      totalTokens
+    };
+    const result = await pool.query(
+      "INSERT INTO tenant_usage_events (organization_id, resource_id, source, source_event_id, metric, quantity, unit, amount_usd, occurred_at, metadata) VALUES ($1, $2, 'bifrost_prometheus', $3, 'ai_usage_window', $4, 'upstream_request', $5, to_timestamp($6), $7::jsonb) ON CONFLICT (source, source_event_id) DO NOTHING",
+      [resource.organization_id, resource.id, eventId, upstreamRequests, window.cost, window.timestamp, JSON.stringify(metadata)]
+    );
+    inserted += result.rowCount || 0;
+  }
+  return inserted;
+}
+
 async function main() {
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, idleTimeoutMillis: 30000 });
   const hasCoolify = Boolean(process.env.COOLIFY_BASE_URL && process.env.COOLIFY_WRITE_API_TOKEN);
@@ -198,10 +281,19 @@ async function main() {
   process.on("SIGTERM", () => { stopping = true; });
   process.on("SIGINT", () => { stopping = true; });
   let nextReconcileAt = 0;
+  let nextUsageSyncAt = 0;
   console.info("[cloud-worker] provisioning worker started");
   try {
     while (!stopping) {
       try {
+        if (bifrostAdapter && Date.now() >= nextUsageSyncAt) {
+          try {
+            await reconcileBifrostUsage({ pool, prometheusBaseUrl: process.env.PROMETHEUS_BASE_URL || "http://prometheus:9090" });
+          } catch (usageError) {
+            console.warn("[cloud-worker] Bifrost usage sync deferred", usageError?.code || "usage_sync_failed");
+          }
+          nextUsageSyncAt = Date.now() + 60000;
+        }
         const processed = await processNextJob({ pool, adapter, bifrostAdapter, secretKey, maxAttempts });
         if (!processed) {
           if (Date.now() >= nextReconcileAt) {
