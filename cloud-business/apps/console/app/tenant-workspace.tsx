@@ -7,7 +7,8 @@ import { createTenantAIKey, createTenantApplication, getTenantCredential, manage
 type Resource = { id: string; name: string; kind: string; status: string; provider?: string | null; providerStatus?: string | null; hasExternalResource?: boolean };
 type Job = { id: string; resource_id: string; operation: string; status: string; attempts: number; last_error_code?: string | null; created_at: string };
 type Quotas = { applications: { used: number; limit: number }; aiGateways: { used: number; limit: number }; monthlyAiUsd: { limit: number } };
-type Props = { organizationId: string; resources: Resource[]; jobs: Job[]; quotas: Quotas; error?: string; roles: string[] };
+type Usage = { upstreamRequests: number; inputTokens: number; outputTokens: number; totalTokens: number; costUsd: number; budgetUsd: number; remainingUsd: number };
+type Props = { organizationId: string; resources: Resource[]; jobs: Job[]; quotas: Quotas; usage: Usage; error?: string; roles: string[] };
 
 function responseMessage(result: { ok: boolean; status: number; payload: Record<string, unknown> }) {
   if (result.ok) return result.payload.idempotent ? "Request already received." : "Request queued. Resource state will update after the worker processes it.";
@@ -20,7 +21,7 @@ function responseMessage(result: { ok: boolean; status: number; payload: Record<
   return "Request rejected: " + String(result.payload.error || "unknown_error");
 }
 
-export default function TenantWorkspace({ organizationId, resources, jobs, quotas, error, roles }: Props) {
+export default function TenantWorkspace({ organizationId, resources, jobs, quotas, usage, error, roles }: Props) {
   const router = useRouter();
   const [message, setMessage] = useState(error || "");
   const [busy, setBusy] = useState(false);
@@ -94,7 +95,12 @@ export default function TenantWorkspace({ organizationId, resources, jobs, quota
       <div className="tenant-quota-strip">
         <span>APPLICATIONS <strong>{quotas.applications.used}/{quotas.applications.limit}</strong></span>
         <span>AI GATEWAYS <strong>{quotas.aiGateways.used}/{quotas.aiGateways.limit}</strong></span>
-        <span>AI BUDGET <strong>{"$" + quotas.monthlyAiUsd.limit.toFixed(2)}/mo</strong></span>
+        <span>AI SPEND <strong>{"$" + usage.costUsd.toFixed(2)} / {"$" + usage.budgetUsd.toFixed(2)}</strong></span>
+      </div>
+      <div className="tenant-usage-detail">
+        <span>{usage.upstreamRequests.toLocaleString()} upstream calls</span>
+        <span>{usage.totalTokens.toLocaleString()} tokens</span>
+        <span>{"$" + usage.remainingUsd.toFixed(2)} remaining this month</span>
       </div>
       <div className="tenant-resource-list">
         <div className="tenant-resource-heading">RESOURCES · {resources.length}</div>
