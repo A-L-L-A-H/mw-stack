@@ -12,13 +12,19 @@ test("OmniRoute requires an explicit, unique model allowlist", () => {
 });
 
 test("OmniRoute refuses provisioning unless inference API-key auth is enforced", async () => {
+  let requestedUrl;
   const adapter = createOmniRouteAdapter({
     baseUrl: "http://omniroute:20128",
+    inferenceBaseUrl: "http://omniroute:20129",
     managementToken: "oma_live_management",
     allowedModels: models,
-    fetchImpl: async () => new Response("{}", { status: 200 })
+    fetchImpl: async (url) => {
+      requestedUrl = url;
+      return new Response("{}", { status: 200 });
+    }
   });
   await assert.rejects(adapter.ensureInferenceAuth(), /omniroute_inference_auth_not_enforced/);
+  assert.equal(requestedUrl, "http://omniroute:20129/v1/models");
 });
 
 test("OmniRoute creates a least-privilege key, model allowlist, rate limit, and monthly USD budget", async () => {
