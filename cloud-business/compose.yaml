@@ -1,0 +1,465 @@
+name: ${COMPOSE_PROJECT_NAME:-cloud-business}
+
+networks:
+  cloud-internal:
+    name: cloud-business-internal
+    driver: bridge
+  cloud-edge:
+    name: cloud-business-edge
+    driver: bridge
+
+volumes:
+  postgres_data:
+  valkey_data:
+  traefik_letsencrypt:
+  logto_connectors:
+  bifrost_data:
+  forgejo_data:
+  prometheus_data:
+  grafana_data:
+  loki_data:
+  nine_router_data:
+  freellmapi_data:
+  woodpecker_server_data:
+  woodpecker_agent_config:
+  garage_data:
+
+services:
+  socket-proxy:
+    image: ${SOCKET_PROXY_IMAGE}
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      EVENTS: "1"
+      INFO: "1"
+      NETWORKS: "1"
+      PING: "1"
+      VERSION: "1"
+      POST: "0"
+      EXEC: "0"
+      AUTH: "0"
+      SECRETS: "0"
+      SERVICES: "0"
+      SWARM: "0"
+      SYSTEM: "0"
+      TASKS: "0"
+      VOLUMES: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - cloud-edge
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /run
+
+  traefik:
+    image: ${TRAEFIK_IMAGE}
+    restart: unless-stopped
+    command:
+      - --api.dashboard=false
+      - --providers.docker=true
+      - --providers.docker.endpoint=tcp://socket-proxy:2375
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=cloud-business-edge
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:-admin@example.com}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.le.acme.httpchallenge=true
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --ping=true
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - traefik_letsencrypt:/letsencrypt
+    depends_on:
+      - socket-proxy
+    networks:
+      cloud-edge:
+        aliases:
+          # Resolve the public Logto hostname to Traefik from containers on this edge network.
+          # This avoids a hairpin through public DNS and avoids the host's loopback-only port binding.
+          - ${LOGTO_DOMAIN:-auth.example.com}
+    security_opt:
+      - no-new-privileges:true
+
+  cloud-api:
+    build:
+      context: ./apps/api
+    restart: unless-stopped
+    environment:
+      PORT: "4400"
+      HOST: 0.0.0.0
+      DOCKER_API_URL: http://socket-proxy:2375
+      COOLIFY_BASE_URL: ${COOLIFY_BASE_URL:-}
+      COOLIFY_API_TOKEN: ${COOLIFY_API_TOKEN:-}
+      BIFROST_BASE_URL: ${BIFROST_BASE_URL:-http://bifrost:8080}
+      BIFROST_READ_VIRTUAL_KEY: ${BIFROST_READ_VIRTUAL_KEY:-}
+      INTEGRATION_TIMEOUT_MS: ${INTEGRATION_TIMEOUT_MS:-5000}
+      CLOUD_API_INTERNAL_TOKEN: ${CLOUD_API_INTERNAL_TOKEN:?CLOUD_API_INTERNAL_TOKEN is required}
+      DATABASE_URL: postgres://cloud_api:${CLOUD_API_DB_PASSWORD:?CLOUD_API_DB_PASSWORD is required}@postgres:5432/cloud_business
+      LOGTO_ISSUER: ${LOGTO_ISSUER:-https://auth.example.com/oidc}
+      LOGTO_API_RESOURCE: ${LOGTO_API_RESOURCE:-https://api.example.com}
+      LOGTO_JWKS_URI: ${LOGTO_JWKS_URI:-https://auth.example.com/oidc/jwks}
+      PROVISIONING_ENABLED: ${PROVISIONING_ENABLED:-false}
+      AI_PROVISIONING_ENABLED: ${AI_PROVISIONING_ENABLED:-false}
+      AI_PUBLIC_ENABLED: ${AI_PUBLIC_ENABLED:-false}
+      BIFROST_KEY_ENCRYPTION_KEY: ${BIFROST_KEY_ENCRYPTION_KEY:-}
+      AI_PUBLIC_BASE_URL: ${AI_PUBLIC_BASE_URL:-https://ai.example.com}
+      GIT_HOST_ALLOWLIST: ${GIT_HOST_ALLOWLIST:-github.com,gitlab.com,codeberg.org}
+      DEFAULT_MAX_APPLICATIONS: ${DEFAULT_MAX_APPLICATIONS:-3}
+      DEFAULT_MAX_AI_GATEWAYS: ${DEFAULT_MAX_AI_GATEWAYS:-2}
+      DEFAULT_AI_MONTHLY_BUDGET_USD: ${DEFAULT_AI_MONTHLY_BUDGET_USD:-5}
+    ports:
+      - "127.0.0.1:${CLOUD_API_PORT:-4400}:4400"
+    depends_on:
+      socket-proxy:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    networks:
+      - cloud-internal
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4400/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+
+  cloud-worker:
+    build:
+      context: ./apps/api
+    command: ["node", "src/worker.js"]
+    restart: unless-stopped
+    profiles: ["provisioning"]
+    environment:
+      DATABASE_URL: postgres://cloud_worker:${CLOUD_WORKER_DB_PASSWORD:?CLOUD_WORKER_DB_PASSWORD is required}@postgres:5432/cloud_business
+      COOLIFY_BASE_URL: ${COOLIFY_BASE_URL:-}
+      COOLIFY_WRITE_API_TOKEN: ${COOLIFY_WRITE_API_TOKEN:-}
+      AI_PROVISIONING_ENABLED: ${AI_PROVISIONING_ENABLED:-false}
+      BIFROST_BASE_URL: ${BIFROST_BASE_URL:-http://bifrost:8080}
+      BIFROST_ADMIN_USERNAME: ${BIFROST_ADMIN_USERNAME:-}
+      BIFROST_ADMIN_PASSWORD: ${BIFROST_ADMIN_PASSWORD:-}
+      BIFROST_DEFAULT_PROVIDER_CONFIGS_JSON: ${BIFROST_DEFAULT_PROVIDER_CONFIGS_JSON:-[]}
+      DEFAULT_AI_MONTHLY_BUDGET_USD: ${DEFAULT_AI_MONTHLY_BUDGET_USD:-5}
+      BIFROST_DEFAULT_REQUEST_LIMIT: ${BIFROST_DEFAULT_REQUEST_LIMIT:-60}
+      BIFROST_DEFAULT_TOKEN_LIMIT: ${BIFROST_DEFAULT_TOKEN_LIMIT:-100000}
+      BIFROST_DEFAULT_MONTHLY_BUDGET_USD: ${BIFROST_DEFAULT_MONTHLY_BUDGET_USD:-5}
+      BIFROST_KEY_ENCRYPTION_KEY: ${BIFROST_KEY_ENCRYPTION_KEY:-}
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-1500}
+      WORKER_MAX_ATTEMPTS: ${WORKER_MAX_ATTEMPTS:-5}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  cloud-console:
+    build:
+      context: ./apps/console
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      API_URL: http://cloud-api:4400
+      LOGTO_ENDPOINT: ${LOGTO_ENDPOINT:-http://127.0.0.1:3011}
+      CONSOLE_BASE_URL: ${CONSOLE_BASE_URL:-http://127.0.0.1:3005}
+      LOGTO_APP_ID: ${LOGTO_APP_ID:-}
+      LOGTO_APP_SECRET: ${LOGTO_APP_SECRET:-}
+      LOGTO_COOKIE_SECRET: ${LOGTO_COOKIE_SECRET:-}
+      CLOUD_API_INTERNAL_TOKEN: ${CLOUD_API_INTERNAL_TOKEN:?CLOUD_API_INTERNAL_TOKEN is required}
+    ports:
+      - "127.0.0.1:${CLOUD_CONSOLE_PORT:-3005}:3000"
+    depends_on:
+      cloud-api:
+        condition: service_healthy
+    networks:
+      - cloud-internal
+      - cloud-edge
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=cloud-business-edge
+      - traefik.http.routers.cloud-console.rule=Host("${CONSOLE_DOMAIN:-console.example.com}")
+      - traefik.http.routers.cloud-console.entrypoints=websecure
+      - traefik.http.routers.cloud-console.tls.certresolver=le
+      - traefik.http.services.cloud-console.loadbalancer.server.port=3000
+    security_opt:
+      - no-new-privileges:true
+
+  postgres:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cloud_business
+      POSTGRES_USER: cloud_business
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloud_business -d cloud_business"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  logto:
+    image: ${LOGTO_IMAGE:-ghcr.io/logto-io/logto:1.46.0}
+    restart: unless-stopped
+    environment:
+      PORT: "3001"
+      ADMIN_PORT: "3002"
+      DB_URL: postgres://logto:${LOGTO_DB_PASSWORD:?LOGTO_DB_PASSWORD is required}@postgres:5432/logto
+      ENDPOINT: ${LOGTO_ENDPOINT:-http://127.0.0.1:3011}
+      ADMIN_ENDPOINT: ${LOGTO_ADMIN_ENDPOINT:-http://127.0.0.1:3012}
+      TRUST_PROXY_HEADER: "1"
+    ports:
+      - "127.0.0.1:${LOGTO_HTTP_PORT:-3011}:3001"
+      - "127.0.0.1:${LOGTO_ADMIN_PORT:-3012}:3002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - logto_connectors:/etc/logto/packages/core/connectors
+    networks:
+      - cloud-internal
+      - cloud-edge
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=cloud-business-edge
+      - traefik.http.routers.logto.rule=Host("${LOGTO_DOMAIN:-auth.example.com}")
+      - traefik.http.routers.logto.entrypoints=websecure
+      - traefik.http.routers.logto.tls.certresolver=le
+      - traefik.http.services.logto.loadbalancer.server.port=3001
+    security_opt:
+      - no-new-privileges:true
+
+  valkey:
+    image: ${VALKEY_IMAGE}
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes", "--requirepass", "${VALKEY_PASSWORD:?VALKEY_PASSWORD is required}"]
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?VALKEY_PASSWORD is required}
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  bifrost:
+    image: ${BIFROST_IMAGE}
+    restart: unless-stopped
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: 8080
+      BIFROST_CONFIG: /app/data/config.json
+      BIFROST_ADMIN_USERNAME: ${BIFROST_ADMIN_USERNAME:?BIFROST_ADMIN_USERNAME is required}
+      BIFROST_ADMIN_PASSWORD: ${BIFROST_ADMIN_PASSWORD:?BIFROST_ADMIN_PASSWORD is required}
+      BIFROST_ENCRYPTION_KEY: ${BIFROST_ENCRYPTION_KEY:?BIFROST_ENCRYPTION_KEY is required}
+    ports:
+      - "127.0.0.1:${BIFROST_PORT:-8081}:8080"
+    volumes:
+      - bifrost_data:/app/data
+      - ./config/bifrost.json:/app/data/config.json:ro
+    labels:
+      - "traefik.enable=${AI_PUBLIC_ENABLED:-false}"
+      - "traefik.http.routers.cloud-ai.rule=Host(`${AI_DOMAIN:-ai.example.com}`) && PathPrefix(`/v1/`)"
+      - "traefik.http.routers.cloud-ai.entrypoints=websecure"
+      - "traefik.http.routers.cloud-ai.tls.certresolver=le"
+      - "traefik.http.routers.cloud-ai.service=cloud-ai"
+      - "traefik.http.services.cloud-ai.loadbalancer.server.port=8080"
+    networks:
+      - cloud-internal
+      - cloud-edge
+    security_opt:
+      - no-new-privileges:true
+
+  forgejo:
+    image: ${FORGEJO_IMAGE}
+    restart: unless-stopped
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO____APP_NAME: Cloud Business Git
+      FORGEJO__server__ROOT_URL: ${FORGEJO_ROOT_URL:-http://127.0.0.1:3000/}
+      FORGEJO__server__SSH_DOMAIN: ${FORGEJO_SSH_DOMAIN:-127.0.0.1}
+      FORGEJO__server__SSH_PORT: ${FORGEJO_SSH_PORT:-2222}
+      FORGEJO__database__DB_TYPE: sqlite3
+    ports:
+      - "127.0.0.1:${FORGEJO_HTTP_PORT:-3000}:3000"
+      - "127.0.0.1:${FORGEJO_SSH_PORT:-2222}:22"
+    volumes:
+      - forgejo_data:/data
+      - /etc/localtime:/etc/localtime:ro
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  prometheus:
+    image: ${PROMETHEUS_IMAGE}
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --config.expand-env
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    environment:
+      BIFROST_ADMIN_USERNAME: ${BIFROST_ADMIN_USERNAME:?BIFROST_ADMIN_USERNAME is required}
+      BIFROST_ADMIN_PASSWORD: ${BIFROST_ADMIN_PASSWORD:?BIFROST_ADMIN_PASSWORD is required}
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  grafana:
+    image: ${GRAFANA_IMAGE}
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  loki:
+    image: ${LOKI_IMAGE}
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/config.yml"]
+    ports:
+      - "127.0.0.1:${LOKI_PORT:-3100}:3100"
+    volumes:
+      - ./config/loki.yml:/etc/loki/config.yml:ro
+      - loki_data:/loki
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  nine-router:
+    image: ${NINE_ROUTER_IMAGE}
+    restart: unless-stopped
+    profiles: ["ai-dev"]
+    environment:
+      NODE_ENV: production
+      JWT_SECRET: ${NINE_ROUTER_JWT_SECRET:?NINE_ROUTER_JWT_SECRET is required}
+      INITIAL_PASSWORD: ${NINE_ROUTER_INITIAL_PASSWORD:?NINE_ROUTER_INITIAL_PASSWORD is required}
+    ports:
+      - "127.0.0.1:${NINE_ROUTER_PORT:-20128}:20128"
+    volumes:
+      - nine_router_data:/root/.9router
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  freellmapi:
+    image: ${FREELLMAPI_IMAGE}
+    restart: unless-stopped
+    profiles: ["ai-free"]
+    environment:
+      NODE_ENV: production
+      ENCRYPTION_KEY: ${FREELLMAPI_ENCRYPTION_KEY:?FREELLMAPI_ENCRYPTION_KEY is required}
+      PORT: "3001"
+      HOST_BIND: 0.0.0.0
+    ports:
+      - "127.0.0.1:${FREELLMAPI_PORT:-3002}:3001"
+    volumes:
+      - freellmapi_data:/app/server/data
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  garage:
+    image: ${GARAGE_IMAGE}
+    restart: unless-stopped
+    profiles: ["storage"]
+    command: ["server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_DEFAULT_ACCESS_KEY:?GARAGE_DEFAULT_ACCESS_KEY is required}
+      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_DEFAULT_SECRET_KEY:?GARAGE_DEFAULT_SECRET_KEY is required}
+      GARAGE_DEFAULT_BUCKET: ${GARAGE_DEFAULT_BUCKET:-cloud-business}
+    ports:
+      - "127.0.0.1:3900:3900"
+      - "127.0.0.1:3903:3903"
+    volumes:
+      - ./config/garage.toml:/etc/garage.toml:ro
+      - garage_data:/var/lib/garage
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  woodpecker-server:
+    image: ${WOODPECKER_SERVER_IMAGE}
+    restart: unless-stopped
+    profiles: ["ci"]
+    environment:
+      WOODPECKER_OPEN: "false"
+      WOODPECKER_HOST: ${WOODPECKER_HOST:-http://127.0.0.1:8000}
+      WOODPECKER_GITHUB: "true"
+      WOODPECKER_GITHUB_CLIENT: ${WOODPECKER_GITHUB_CLIENT:-}
+      WOODPECKER_GITHUB_SECRET: ${WOODPECKER_GITHUB_SECRET:-}
+      WOODPECKER_AGENT_SECRET: ${WOODPECKER_AGENT_SECRET:?WOODPECKER_AGENT_SECRET is required}
+      WOODPECKER_ADMIN: ${WOODPECKER_ADMIN:-}
+    ports:
+      - "127.0.0.1:${WOODPECKER_PORT:-8000}:8000"
+    volumes:
+      - woodpecker_server_data:/var/lib/woodpecker
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true
+
+  woodpecker-agent:
+    image: ${WOODPECKER_AGENT_IMAGE}
+    command: agent
+    restart: unless-stopped
+    profiles: ["ci"]
+    depends_on:
+      - woodpecker-server
+    environment:
+      WOODPECKER_SERVER: woodpecker-server:9000
+      WOODPECKER_AGENT_SECRET: ${WOODPECKER_AGENT_SECRET:?WOODPECKER_AGENT_SECRET is required}
+      WOODPECKER_MAX_WORKFLOWS: "2"
+    volumes:
+      - woodpecker_agent_config:/etc/woodpecker
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - cloud-internal
+    security_opt:
+      - no-new-privileges:true

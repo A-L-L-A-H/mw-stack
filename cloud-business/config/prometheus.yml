@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["prometheus:9090"]
+
+  - job_name: bifrost
+    metrics_path: /metrics
+    basic_auth:
+      username: ${BIFROST_ADMIN_USERNAME}
+      password: ${BIFROST_ADMIN_PASSWORD}
+    static_configs:
+      - targets: ["bifrost:8080"]
