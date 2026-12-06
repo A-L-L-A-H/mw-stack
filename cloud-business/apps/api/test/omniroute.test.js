@@ -6,7 +6,7 @@ const models = ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"];
 
 test("OmniRoute requires an explicit, unique model allowlist", () => {
   assert.deepEqual(parseAllowedModels(JSON.stringify(models)), models);
-  assert.throws(() => parseAllowedModels("[]"), /non-empty explicit model allowlist/);
+  assert.throws(() => parseAllowedModels("[]"), /non-empty model allowlist/);
   assert.throws(() => parseAllowedModels("not-json"), /valid JSON/);
   assert.throws(() => parseAllowedModels(["gpt-4.1", "gpt-4.1"]), /duplicate/);
   assert.throws(() => parseAllowedModels([123]), /non-empty strings/);
