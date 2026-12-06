@@ -7,12 +7,15 @@ export function parseAllowedModels(value) {
   } catch {
     throw new Error("OMNIROUTE_ALLOWED_MODELS_JSON must be valid JSON");
   }
-  if (!Array.isArray(parsed) || parsed.length === 0) {
-    throw new Error("OmniRoute requires a non-empty explicit model allowlist");
+  if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 1000) {
+    throw new Error("OmniRoute requires a non-empty model allowlist with at most 1000 entries");
   }
-  const models = [...new Set(parsed.map((item) => String(item).trim()).filter(Boolean))];
-  if (models.length !== parsed.length || models.some((model) => model.length > 300)) {
-    throw new Error("OmniRoute model allowlist contains invalid or duplicate entries");
+  if (parsed.some((item) => typeof item !== "string" || !item.trim() || item.length > 300)) {
+    throw new Error("OmniRoute model allowlist entries must be non-empty strings up to 300 characters");
+  }
+  const models = [...new Set(parsed.map((item) => item.trim()))];
+  if (models.length !== parsed.length) {
+    throw new Error("OmniRoute model allowlist contains duplicate entries");
   }
   return models;
 }
