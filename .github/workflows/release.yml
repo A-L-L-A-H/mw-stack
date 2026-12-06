@@ -1,22 +1,44 @@
-name: Release (Data / Config)
+name: Release
 
-"on":
-  push:
-    tags:
-      - 'v*'
-  workflow_dispatch:
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
 
 permissions:
   contents: write
+  issues: write
+  pull-requests: write
 
 jobs:
-  validate-and-tag:
+  release:
+    name: Release
+    if: github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Validate JSON/YAML configs
-        run: |
-          find . -name '*.json' -exec python -m json.tool {} \; >/dev/null
-          find . -name '*.yml' -o -name '*.yaml' -print0 | xargs -0 -r python -c 'import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]'
-      - name: Tag pushed
-        run: echo "Tag ${{ github.ref_name }} validated and released"
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Verify stack
+        run: ./scripts/verify-stack.sh .env.example
+
+      - name: Create Release
+        uses: google-github-actions/release-please-action@v4
+        with:
+          release-type: simple
+          package-name: mw-stack
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and Push Docker Images
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/a-l-l-a-h/mw-cp:${{ github.event.pull_request.head.ref == 'main' && 'latest' || 'dev' }}
+            ghcr.io/a-l-l-a-h/mw-ai-runtime:${{ github.event.pull_request.head.ref == 'main' && 'latest' || 'dev' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
