@@ -10,10 +10,10 @@ Cloud Business is a single-node Compose bootstrap with a tenant-aware control pl
 - Separate cloud_api and cloud_worker database roles. The worker is non-superuser but has BYPASSRLS; it runs as a separate private container.
 - Durable, idempotent PostgreSQL provisioning queue with retry, stale-lease recovery, and audit events.
 - Coolify application create/start/stop/restart adapter with provider-state reconciliation. Application provisioning is disabled by default and requires a separate project/environment per organization.
-- OmniRoute self-hosted AI router with persistent data volume and loopback-only dashboard/management endpoint.
+- OmniRoute self-hosted AI router with persistent data volume, loopback-only dashboard, a separate internal API bridge, and the existing Valkey service as its Redis-compatible rate-limit/cache backend.
 - Per-tenant OmniRoute inference API keys with explicit model allowlists, per-key request-rate limits, monthly USD budgets, encrypted credential storage, and key cleanup on failed provisioning.
 - Mandatory inference API-key enforcement checked by the worker before AI provisioning.
-- Public AI ingress, when explicitly enabled, exposes only /v1/*; OmniRoute dashboard and /api/* management endpoints remain private.
+- Public AI ingress, when explicitly enabled, exposes only /v1/* through OmniRoute's internal API bridge; the dashboard and /api/* management endpoints remain private.
 - AI usage aggregation from OmniRoute management analytics, filtered by exact API key IDs.
 - General CI and Cloud Business CI validate API security, tenant database RLS, worker/provider behavior, Compose, shell scripts, and the Next.js production build.
 
