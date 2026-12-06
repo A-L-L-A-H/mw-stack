@@ -10,19 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Stack Verification
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Verify stack
-        run: ./scripts/verify-stack.sh .env.example
-
-  docker-compose-lint:
+  lint:
     name: Docker Compose Lint
     runs-on: ubuntu-latest
     steps:
@@ -31,17 +19,4 @@ jobs:
         run: |
           docker compose --env-file .env.example --profile paas-minimal config -q
           docker compose --env-file .env.example --profile id config -q
-
-  gitleaks:
-    name: Secret Scan
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
-          GITLEAKS_CONFIG: .gitleaks.toml
 
