@@ -185,7 +185,7 @@ export async function reconcileBifrostUsage({ pool, prometheusBaseUrl, fetchImpl
       end: String(endSeconds),
       step: String(windowSeconds)
     });
-    const response = await fetchImpl(prometheusBaseUrl.replace(/\/$/, "") + "/api/v1/query_range?" + params);
+    const response = await fetchImpl(prometheusBaseUrl.replace(/\/$/, "") + "/api/v1/query_range?" + params, { signal: AbortSignal.timeout(15000) });
     if (!response.ok) {
       const error = new Error("Prometheus usage query failed");
       error.code = "prometheus_http_" + response.status;
