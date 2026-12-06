@@ -53,7 +53,7 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
       [alpha, beta]
     );
     await admin.query(
-      "INSERT INTO tenant_usage_events (organization_id, resource_id, source, source_event_id, metric, quantity, unit, amount_usd, occurred_at, metadata) VALUES ($1, $3, 'bifrost_prometheus', 'usage-alpha', 'ai_usage_window', 2, 'upstream_request', 0.25, now(), '{"totalTokens":100}'::jsonb), ($2, $4, 'bifrost_prometheus', 'usage-beta', 'ai_usage_window', 3, 'upstream_request', 0.75, now(), '{"totalTokens":200}'::jsonb)",
+      "INSERT INTO tenant_usage_events (organization_id, resource_id, source, source_event_id, metric, quantity, unit, amount_usd, occurred_at, metadata) VALUES ($1, $3, 'bifrost_prometheus', 'usage-alpha', 'ai_usage_window', 2, 'upstream_request', 0.25, now(), jsonb_build_object('totalTokens', 100)), ($2, $4, 'bifrost_prometheus', 'usage-beta', 'ai_usage_window', 3, 'upstream_request', 0.75, now(), jsonb_build_object('totalTokens', 200))",
       [alpha, beta, ids[0], ids[1]]
     );
     await admin.query(
