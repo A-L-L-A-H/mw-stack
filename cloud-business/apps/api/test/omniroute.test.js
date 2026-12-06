@@ -8,7 +8,8 @@ test("OmniRoute requires an explicit, unique model allowlist", () => {
   assert.deepEqual(parseAllowedModels(JSON.stringify(models)), models);
   assert.throws(() => parseAllowedModels("[]"), /non-empty explicit model allowlist/);
   assert.throws(() => parseAllowedModels("not-json"), /valid JSON/);
-  assert.throws(() => parseAllowedModels(["gpt-4.1", "gpt-4.1"]), /invalid or duplicate/);
+  assert.throws(() => parseAllowedModels(["gpt-4.1", "gpt-4.1"]), /duplicate/);
+  assert.throws(() => parseAllowedModels([123]), /non-empty strings/);
 });
 
 test("OmniRoute refuses provisioning unless inference API-key auth is enforced", async () => {
