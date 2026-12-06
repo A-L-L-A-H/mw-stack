@@ -28,4 +28,11 @@ CREATE POLICY tenant_usage_events_isolation ON tenant_usage_events
 REVOKE ALL ON tenant_usage_events FROM cloud_api;
 GRANT SELECT ON tenant_usage_events TO cloud_api;
 GRANT SELECT, INSERT ON tenant_usage_events TO cloud_worker;
+CREATE TABLE IF NOT EXISTS tenant_usage_sync_state (
+  source TEXT PRIMARY KEY,
+  last_window_end TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+REVOKE ALL ON tenant_usage_sync_state FROM cloud_api;
+GRANT SELECT, INSERT, UPDATE ON tenant_usage_sync_state TO cloud_worker;
 COMMIT;
