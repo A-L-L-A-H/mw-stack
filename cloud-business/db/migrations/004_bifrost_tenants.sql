@@ -1,8 +1,9 @@
--- Per-tenant Bifrost customer mapping. Worker-only access; customer API never sees Bifrost admin IDs.
+-- OmniRoute is a shared router instance; each customer AI resource owns a separate inference API key.
+-- The actual key ID is stored on tenant_resources.external_id; plaintext is stored only as an encrypted credential.
 BEGIN;
 CREATE TABLE IF NOT EXISTS tenant_ai_bindings (
   organization_id TEXT PRIMARY KEY,
-  bifrost_customer_id TEXT NOT NULL UNIQUE,
+  omniroute_instance_id TEXT NOT NULL DEFAULT 'default',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
