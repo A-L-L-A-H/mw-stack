@@ -90,7 +90,7 @@ ensure_env_value CONSOLE_DOMAIN "console.example.com"
 ensure_env_value ACME_EMAIL "admin@example.com"
 ensure_env_value LOGTO_APP_ID ""
 ensure_env_value LOGTO_APP_SECRET ""
-sed -i '/^MW_RID_ISSUER=/d; /^BIFROST_/d' .env
+sed -i '/^MW_RID_ISSUER=/d' .env
 chmod 600 .env
 # Garage reads a TOML file, so render its node-local secrets from the protected .env.
 set -a
