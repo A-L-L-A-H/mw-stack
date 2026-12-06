@@ -1,5 +1,5 @@
 {
-  "$schema": "https://www.getmaxim.ai/schema",
+  "$schema": "https://www.getbifrost.ai/schema",
   "encryption_key": "env.BIFROST_ENCRYPTION_KEY",
   "governance": {
     "auth_config": {
@@ -10,6 +10,7 @@
     }
   },
   "client": {
+    "enable_logging": true,
     "enforce_auth_on_inference": true,
     "disable_content_logging": true,
     "log_retention_days": 30,
