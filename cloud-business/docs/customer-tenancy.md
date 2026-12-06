@@ -64,7 +64,7 @@ New organizations inherit defaults from DEFAULT_MAX_APPLICATIONS (3), DEFAULT_MA
 bash scripts/set-tenant-quota.sh <organization-id> <max-applications> <max-ai-gateways> <monthly-ai-budget-usd>
 ~~~
 
-The API enforces resource-count quotas inside the tenant transaction and uses advisory locks to avoid concurrent over-allocation. The AI monthly ceiling is applied to the Bifrost customer and each virtual key. A private worker imports per-virtual-key cost, input/output tokens, and upstream-call counters from Prometheus in five-minute windows, with deterministic event IDs to prevent double counting. The customer portal shows current-month AI spend, tokens, calls, and remaining Bifrost budget. Compute/storage metering and consolidated cross-provider invoicing are not implemented.
+The API enforces resource-count quotas inside the tenant transaction and uses advisory locks to avoid concurrent over-allocation. The AI monthly ceiling is applied to the Bifrost customer and each virtual key. A private worker imports per-virtual-key cost, input/output tokens, and upstream-call counters from Prometheus in five-minute windows. It keeps a durable sync cursor, overlaps the last completed window, upserts deterministic event IDs to correct late samples, and can catch up to 14 days after downtime. The customer portal shows current-month AI spend, tokens, calls, and remaining Bifrost budget. Compute/storage metering and consolidated cross-provider invoicing are not implemented.
 
 ## Remaining production gates
 
