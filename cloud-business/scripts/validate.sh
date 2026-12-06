@@ -25,9 +25,9 @@ set_secret LOGTO_DB_PASSWORD "$(openssl rand -hex 32)"
 set_secret CLOUD_API_INTERNAL_TOKEN "$(openssl rand -hex 32)"
 set_secret CLOUD_API_DB_PASSWORD "$(openssl rand -hex 32)"
 set_secret CLOUD_WORKER_DB_PASSWORD "$(openssl rand -hex 32)"
-set_secret BIFROST_ADMIN_PASSWORD "$(openssl rand -hex 24)"
-set_secret BIFROST_ENCRYPTION_KEY "$(openssl rand -hex 32)"
-set_secret BIFROST_KEY_ENCRYPTION_KEY "$(openssl rand -hex 32)"
+set_secret OMNIROUTE_KEY_ENCRYPTION_KEY "$(openssl rand -hex 32)"
+set_secret OMNIROUTE_INITIAL_PASSWORD "$(openssl rand -hex 24)"
+set_secret OMNIROUTE_WS_BRIDGE_SECRET "$(openssl rand -hex 32)"
 set_secret DEFAULT_MAX_APPLICATIONS "3"
 set_secret DEFAULT_MAX_AI_GATEWAYS "2"
 set_secret DEFAULT_AI_MONTHLY_BUDGET_USD "5"
@@ -70,7 +70,7 @@ bash -n install.sh
 bash -n scripts/validate.sh
 bash -n scripts/backup.sh
 bash -n scripts/doctor.sh
-node -e 'JSON.parse(require("node:fs").readFileSync("config/bifrost.json", "utf8"))'
+node --check apps/api/src/providers/omniroute.js
 bash -n scripts/bind-tenant-provider.sh
 bash -n scripts/set-tenant-quota.sh
 node --check apps/api/src/server.js
