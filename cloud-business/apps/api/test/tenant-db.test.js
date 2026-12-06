@@ -25,12 +25,10 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
 
     const foundation = await readFile(new URL("../../../db/migrations/001_tenant_foundation.sql", import.meta.url), "utf8");
     const provisioning = await readFile(new URL("../../../db/migrations/002_provisioning_runtime.sql", import.meta.url), "utf8");
-    const aiMigration = await readFile(new URL("../../../db/migrations/004_bifrost_tenants.sql", import.meta.url), "utf8");
     const quotaMigration = await readFile(new URL("../../../db/migrations/005_tenant_quotas.sql", import.meta.url), "utf8");
     const usageMigration = await readFile(new URL("../../../db/migrations/006_usage_metering.sql", import.meta.url), "utf8");
     await admin.query(foundation);
     await admin.query(provisioning);
-    await admin.query(aiMigration);
     await admin.query(quotaMigration);
     await admin.query(usageMigration);
 
@@ -49,11 +47,7 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
       [alpha, beta]
     );
     await admin.query(
-      "INSERT INTO tenant_ai_bindings (organization_id, bifrost_customer_id) VALUES ($1, 'bifrost-alpha'), ($2, 'bifrost-beta')",
-      [alpha, beta]
-    );
-    await admin.query(
-      "INSERT INTO tenant_usage_events (organization_id, resource_id, source, source_event_id, metric, quantity, unit, amount_usd, occurred_at, metadata) VALUES ($1, $3, 'bifrost_prometheus', 'usage-alpha', 'ai_usage_window', 2, 'upstream_request', 0.25, now(), jsonb_build_object('totalTokens', 100)), ($2, $4, 'bifrost_prometheus', 'usage-beta', 'ai_usage_window', 3, 'upstream_request', 0.75, now(), jsonb_build_object('totalTokens', 200))",
+      "INSERT INTO tenant_usage_events (organization_id, resource_id, source, source_event_id, metric, quantity, unit, amount_usd, occurred_at, metadata) VALUES ($1, $3, 'omniroute_api', 'usage-alpha', 'ai_usage_window', 2, 'upstream_request', 0.25, now(), jsonb_build_object('totalTokens', 100)), ($2, $4, 'omniroute_api', 'usage-beta', 'ai_usage_window', 3, 'upstream_request', 0.75, now(), jsonb_build_object('totalTokens', 200))",
       [alpha, beta, ids[0], ids[1]]
     );
     await admin.query(
@@ -72,8 +66,6 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
     const role = await api.query("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user");
     assert.equal(role.rows[0].rolsuper, false);
     assert.equal(role.rows[0].rolbypassrls, false);
-    const noAiBindingAccess = await api.query("SELECT has_table_privilege(current_user, 'tenant_ai_bindings', 'SELECT') AS allowed");
-    assert.equal(noAiBindingAccess.rows[0].allowed, false);
     const noUsageWrite = await api.query("SELECT has_table_privilege(current_user, 'tenant_usage_events', 'UPDATE') AS allowed");
     assert.equal(noUsageWrite.rows[0].allowed, false);
     const noSyncStateAccess = await api.query("SELECT has_table_privilege(current_user, 'tenant_usage_sync_state', 'SELECT') AS allowed");
@@ -138,15 +130,13 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
     await worker.query("UPDATE tenant_usage_events SET amount_usd = 0.5 WHERE source_event_id = 'usage-alpha'");
     const reconciledUsage = await worker.query("SELECT amount_usd FROM tenant_usage_events WHERE source_event_id = 'usage-alpha'");
     assert.equal(Number(reconciledUsage.rows[0].amount_usd), 0.5);
-    await worker.query("INSERT INTO tenant_usage_sync_state (source, last_window_end) VALUES ('bifrost_prometheus', now()) ON CONFLICT (source) DO UPDATE SET last_window_end = EXCLUDED.last_window_end");
+    await worker.query("INSERT INTO tenant_usage_sync_state (source, last_window_end) VALUES ('omniroute_api', now()) ON CONFLICT (source) DO UPDATE SET last_window_end = EXCLUDED.last_window_end");
     const syncState = await worker.query("SELECT source FROM tenant_usage_sync_state");
-    assert.deepEqual(syncState.rows.map((row) => row.source), ["bifrost_prometheus"]);
-    const workerAiBindings = await worker.query("SELECT bifrost_customer_id FROM tenant_ai_bindings ORDER BY bifrost_customer_id");
+    assert.deepEqual(syncState.rows.map((row) => row.source), ["omniroute_api"]);
     const workerUsage = await worker.query("SELECT organization_id FROM tenant_usage_events ORDER BY organization_id");
     assert.deepEqual(workerUsage.rows.map((row) => row.organization_id), [alpha, beta].sort());
     const workerQuotas = await worker.query("SELECT organization_id FROM tenant_quotas ORDER BY organization_id");
     assert.deepEqual(workerQuotas.rows.map((row) => row.organization_id), [alpha, beta].sort());
-    assert.deepEqual(workerAiBindings.rows.map((row) => row.bifrost_customer_id), ["bifrost-alpha", "bifrost-beta"]);
     const workerRole = await worker.query("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user");
     assert.equal(workerRole.rows[0].rolsuper, false);
     assert.equal(workerRole.rows[0].rolbypassrls, true);
@@ -155,7 +145,6 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
     await api?.end();
     if (orgIds.length) {
       await admin.query("DELETE FROM tenant_provider_bindings WHERE organization_id = ANY($1::text[])", [orgIds]);
-      await admin.query("DELETE FROM tenant_ai_bindings WHERE organization_id = ANY($1::text[])", [orgIds]);
       await admin.query("DELETE FROM tenant_usage_events WHERE organization_id = ANY($1::text[])", [orgIds]);
       await admin.query("DELETE FROM tenant_quotas WHERE organization_id = ANY($1::text[])", [orgIds]);
       await admin.query("DELETE FROM provisioning_jobs WHERE organization_id = ANY($1::text[])", [orgIds]);
