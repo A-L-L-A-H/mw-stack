@@ -9,7 +9,7 @@ const orgId = "org-alpha";
 const resourceId = "11111111-1111-4111-8111-111111111111";
 const encryptionKey = "a".repeat(64);
 
-function makePool({ resource, aiCount = 0 } = {}) {
+function makePool({ resource, aiCount = 0, usage = null } = {}) {
   const calls = [];
   return {
     calls,
@@ -18,6 +18,7 @@ function makePool({ resource, aiCount = 0 } = {}) {
         async query(sql, params = []) {
           calls.push({ sql, params });
           if (sql.startsWith("SELECT count(*)")) return { rows: [{ total: aiCount }] };
+          if (sql.startsWith("SELECT COALESCE(sum(quantity)")) return { rows: [usage || { upstream_requests: "8", cost_usd: "1.25", input_tokens: "1000", output_tokens: "500", total_tokens: "1500" }] };
           if (sql.includes("SELECT r.id, r.name")) return { rows: [] };
           if (sql.startsWith("SELECT id, kind, status, configuration")) return { rows: resource ? [resource] : [] };
           if (sql.startsWith("INSERT INTO tenant_resources")) return {
@@ -136,4 +137,22 @@ test("tenant AI gateway quota is enforced before creating a Bifrost key", async 
   assert.equal(response.statusCode, 409);
   assert.deepEqual(response.json(), { error: "tenant_quota_exceeded", resourceKind: "ai_gateway", limit: 2 });
   assert.equal(pool.calls.some((call) => call.sql.startsWith("INSERT INTO tenant_resources")), false);
+});
+
+test("tenant usage summary returns only the current organization AI metrics", async () => {
+  const pool = makePool({
+    usage: { upstream_requests: "8", cost_usd: "1.25", input_tokens: "1000", output_tokens: "500", total_tokens: "1500" }
+  });
+  const app = await createApp(pool);
+  const response = await app.inject({ url: "/api/v1/tenant/usage" });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().upstreamRequests, 8);
+  assert.equal(response.json().inputTokens, 1000);
+  assert.equal(response.json().outputTokens, 500);
+  assert.equal(response.json().totalTokens, 1500);
+  assert.equal(response.json().costUsd, 1.25);
+  assert.equal(response.json().budgetUsd, 5);
+  assert.equal(response.json().remainingUsd, 3.75);
+  const query = pool.calls.find((call) => call.sql.startsWith("SELECT COALESCE(sum(quantity)"));
+  assert.deepEqual(query.params, [orgId]);
 });
