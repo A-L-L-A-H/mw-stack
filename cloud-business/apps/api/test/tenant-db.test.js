@@ -27,10 +27,12 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
     const provisioning = await readFile(new URL("../../../db/migrations/002_provisioning_runtime.sql", import.meta.url), "utf8");
     const aiMigration = await readFile(new URL("../../../db/migrations/004_bifrost_tenants.sql", import.meta.url), "utf8");
     const quotaMigration = await readFile(new URL("../../../db/migrations/005_tenant_quotas.sql", import.meta.url), "utf8");
+    const usageMigration = await readFile(new URL("../../../db/migrations/006_usage_metering.sql", import.meta.url), "utf8");
     await admin.query(foundation);
     await admin.query(provisioning);
     await admin.query(aiMigration);
     await admin.query(quotaMigration);
+    await admin.query(usageMigration);
 
     const suffix = Date.now();
     const alpha = "tenant-alpha-" + suffix;
@@ -49,6 +51,10 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
     await admin.query(
       "INSERT INTO tenant_ai_bindings (organization_id, bifrost_customer_id) VALUES ($1, 'bifrost-alpha'), ($2, 'bifrost-beta')",
       [alpha, beta]
+    );
+    await admin.query(
+      "INSERT INTO tenant_usage_events (organization_id, resource_id, source, source_event_id, metric, quantity, unit, amount_usd, occurred_at, metadata) VALUES ($1, $3, 'bifrost_prometheus', 'usage-alpha', 'ai_usage_window', 2, 'upstream_request', 0.25, now(), '{"totalTokens":100}'::jsonb), ($2, $4, 'bifrost_prometheus', 'usage-beta', 'ai_usage_window', 3, 'upstream_request', 0.75, now(), '{"totalTokens":200}'::jsonb)",
+      [alpha, beta, ids[0], ids[1]]
     );
     await admin.query(
       "INSERT INTO provisioning_jobs (organization_id, resource_id, operation, idempotency_key) VALUES ($1, $2, 'create', $3), ($4, $5, 'create', $6)",
@@ -79,6 +85,8 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
       assert.deepEqual(jobs.rows.map((row) => row.organization_id), [alpha]);
       const audit = await client.query("SELECT organization_id FROM tenant_audit_events");
       assert.deepEqual(audit.rows.map((row) => row.organization_id), [alpha]);
+      const usage = await client.query("SELECT amount_usd FROM tenant_usage_events ORDER BY amount_usd");
+      assert.deepEqual(usage.rows.map((row) => Number(row.amount_usd)), [0.25]);
       const quotas = await client.query("SELECT max_monthly_ai_usd FROM tenant_quotas");
       assert.deepEqual(quotas.rows.map((row) => Number(row.max_monthly_ai_usd)), [7]);
       const binding = await client.query("SELECT coolify_project_uuid FROM tenant_provider_bindings");
@@ -124,6 +132,8 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
     const workerRows = await worker.query("SELECT DISTINCT organization_id FROM tenant_resources ORDER BY organization_id");
     assert.deepEqual(workerRows.rows.map((row) => row.organization_id).sort(), [alpha, beta].sort());
     const workerAiBindings = await worker.query("SELECT bifrost_customer_id FROM tenant_ai_bindings ORDER BY bifrost_customer_id");
+    const workerUsage = await worker.query("SELECT organization_id FROM tenant_usage_events ORDER BY organization_id");
+    assert.deepEqual(workerUsage.rows.map((row) => row.organization_id), [alpha, beta].sort());
     const workerQuotas = await worker.query("SELECT organization_id FROM tenant_quotas ORDER BY organization_id");
     assert.deepEqual(workerQuotas.rows.map((row) => row.organization_id), [alpha, beta].sort());
     assert.deepEqual(workerAiBindings.rows.map((row) => row.bifrost_customer_id), ["bifrost-alpha", "bifrost-beta"]);
@@ -136,6 +146,7 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
     if (orgIds.length) {
       await admin.query("DELETE FROM tenant_provider_bindings WHERE organization_id = ANY($1::text[])", [orgIds]);
       await admin.query("DELETE FROM tenant_ai_bindings WHERE organization_id = ANY($1::text[])", [orgIds]);
+      await admin.query("DELETE FROM tenant_usage_events WHERE organization_id = ANY($1::text[])", [orgIds]);
       await admin.query("DELETE FROM tenant_quotas WHERE organization_id = ANY($1::text[])", [orgIds]);
       await admin.query("DELETE FROM provisioning_jobs WHERE organization_id = ANY($1::text[])", [orgIds]);
       await admin.query("DELETE FROM tenant_audit_events WHERE organization_id = ANY($1::text[])", [orgIds]);
