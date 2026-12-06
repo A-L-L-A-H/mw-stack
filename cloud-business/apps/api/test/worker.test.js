@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { processNextJob, reconcileProviderResources } from "../src/worker.js";
+import { processNextJob, reconcileBifrostUsage, reconcileProviderResources } from "../src/worker.js";
 
 function makePool(job, context) {
   const calls = [];
@@ -188,4 +188,76 @@ test("worker provisions Bifrost AI keys and stores only encrypted credential mat
   assert.equal(update.params[2], "ready");
   assert.equal(update.params[4].includes("sk-bf-super-secret"), false);
   assert.equal(update.params[4].includes("ciphertext"), true);
+});
+
+test("worker meters Bifrost cost, tokens and upstream calls per tenant virtual key", async () => {
+  const now = 1800000000000;
+  const windowEnd = Math.floor(now / 300000) * 300;
+  const queries = [];
+  const inserts = [];
+  const pool = {
+    async query(sql, params = []) {
+      if (sql.startsWith("SELECT id, organization_id, external_id")) {
+        return { rows: [{ id: "resource-ai", organization_id: "org-alpha", external_id: "vk-1" }] };
+      }
+      if (sql.startsWith("INSERT INTO tenant_usage_events")) {
+        inserts.push({ sql, params });
+        return { rowCount: 1, rows: [] };
+      }
+      throw new Error("unexpected query: " + sql);
+    }
+  };
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    const query = parsed.searchParams.get("query");
+    queries.push(query);
+    let value = "0";
+    if (query.includes("bifrost_cost_total")) value = "0.25";
+    else if (query.includes("bifrost_input_tokens_total")) value = "120";
+    else if (query.includes("bifrost_output_tokens_total")) value = "80";
+    else if (query.includes("bifrost_upstream_requests_total")) value = "2";
+    return new Response(JSON.stringify({
+      status: "success",
+      data: { result: [{
+        metric: { customer_id: "customer-1", virtual_key_id: "vk-1" },
+        values: [[String(windowEnd), value]]
+      }] }
+    }), { status: 200 });
+  };
+  const inserted = await reconcileBifrostUsage({ pool, prometheusBaseUrl: "http://prometheus:9090", fetchImpl, now });
+  assert.equal(inserted, 1);
+  assert.equal(queries.length, 4);
+  assert.equal(inserts.length, 1);
+  const params = inserts[0].params;
+  assert.equal(params[0], "org-alpha");
+  assert.equal(params[1], "resource-ai");
+  assert.equal(params[2], "customer-1:vk-1:" + windowEnd);
+  assert.equal(params[3], 2);
+  assert.equal(params[4], 0.25);
+  const metadata = JSON.parse(params[6]);
+  assert.equal(metadata.inputTokens, 120);
+  assert.equal(metadata.outputTokens, 80);
+  assert.equal(metadata.totalTokens, 200);
+  assert.equal(metadata.upstreamRequests, 2);
+  assert.equal(JSON.stringify(metadata).includes("prompt"), false);
+});
+
+test("worker skips Bifrost usage for keys not owned by Cloud Business tenants", async () => {
+  const now = 1800000000000;
+  const pool = {
+    async query(sql) {
+      if (sql.startsWith("SELECT id, organization_id, external_id")) return { rows: [] };
+      throw new Error("usage should not be inserted for an unknown key");
+    }
+  };
+  const fetchImpl = async (url) => {
+    const query = new URL(url).searchParams.get("query");
+    const value = query.includes("bifrost_cost_total") ? "1" : "0";
+    return new Response(JSON.stringify({
+      status: "success",
+      data: { result: [{ metric: { customer_id: "manual", virtual_key_id: "manual-key" }, values: [["1799999700", value]] }] }
+    }), { status: 200 });
+  };
+  const inserted = await reconcileBifrostUsage({ pool, prometheusBaseUrl: "http://prometheus:9090", fetchImpl, now });
+  assert.equal(inserted, 0);
 });
