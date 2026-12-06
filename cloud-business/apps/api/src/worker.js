@@ -229,6 +229,7 @@ async function main() {
     secretKey = process.env.OMNIROUTE_KEY_ENCRYPTION_KEY;
     omniRouteAdapter = createOmniRouteAdapter({
       baseUrl: process.env.OMNIROUTE_BASE_URL || "http://omniroute:20128",
+      inferenceBaseUrl: process.env.OMNIROUTE_INFERENCE_BASE_URL || "http://omniroute:20129",
       managementToken: process.env.OMNIROUTE_MANAGEMENT_TOKEN,
       allowedModels: process.env.OMNIROUTE_ALLOWED_MODELS_JSON,
       monthlyBudget: process.env.DEFAULT_AI_MONTHLY_BUDGET_USD,
