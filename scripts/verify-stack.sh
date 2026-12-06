@@ -26,9 +26,7 @@ POSTGRES_PASSWORD=x
 MW_DB_CP_PASSWORD=x
 MW_DB_RID_PASSWORD=x
 MW_DB_AI_PASSWORD=x
-MW_LITELLM_MASTER_KEY=sk-test
-MW_LITELLM_SALT_KEY=test
-MW_AI_CLIENT_SECRET=test
+MW_AI_RUNTIME_TOKEN=test-runtime-token
 MW_IMAGE_TAG=1.0.0
 MW_IMAGE_REGISTRY=localhost:5000
 EOF
@@ -52,16 +50,32 @@ echo "$services" | sed 's/^/    /'
 echo
 
 # --- required services ------------------------------------------------------
-for svc in postgres mw-rid mw-cp litellm caddy; do
+for svc in postgres mw-rid mw-cp mw-ai-runtime caddy; do
   if grep -qx "$svc" <<< "$services"; then pass "paas-minimal includes $svc"; else fail "paas-minimal missing $svc"; fi
 done
+
+# --- no second AI engine ----------------------------------------------------
+# The runtime is a mode of the mw-cp binary. A separate LiteLLM image would be
+# a second engine, a second configuration format and a second thing to patch.
+if grep -qi "litellm" <<< "$services" || grep -qi "litellm" <<< "$images"; then
+  fail "a LiteLLM service is still present"
+else
+  pass "no separate LiteLLM engine (Bifrost is linked into mw-cp)"
+fi
+if grep -qiE 'litellm|mw-ai:' <<< "$images"; then
+  fail "an AI engine image is still pulled"
+else
+  pass "the AI runtime uses the mw-cp image"
+fi
 
 # --- single database --------------------------------------------------------
 pg_count="$(grep -cE '^\s+image: postgres:' <<< "$resolved")"
 if [[ "$pg_count" -eq 1 ]]; then pass "exactly one PostgreSQL service"; else fail "expected 1 PostgreSQL service, found $pg_count"; fi
 
 # --- internal-only services -------------------------------------------------
-for svc in litellm postgres; do
+# The runtime shares the CP network namespace, so it has no address of its own
+# and cannot be reached from the host or from another container.
+for svc in mw-ai-runtime postgres; do
   if awk -v s="  $svc:" '$0 == s {f=1; next} /^  [a-z0-9-]+:$/ {f=0} f && /^    ports:/ {found=1} END {exit !found}' <<< "$resolved"; then
     fail "$svc publishes a host port"
   else
@@ -69,16 +83,16 @@ for svc in litellm postgres; do
   fi
 done
 
+if awk '/^  mw-ai-runtime:/ {f=1; next} /^  [a-z0-9-]+:$/ {f=0} f && /network_mode: service:mw-cp/ {found=1} END {exit !found}' <<< "$resolved"; then
+  pass "AI runtime shares the CP network namespace (loopback only)"
+else
+  fail "AI runtime is not bound to the CP network namespace"
+fi
+
 # --- no tunnel --------------------------------------------------------------
 if grep -q "cloudflared" <<< "$services"; then fail "cloudflared present in paas-minimal"; else pass "no tunnel service in paas-minimal"; fi
 
 # --- image pinning ----------------------------------------------------------
-if grep -qE 'litellm-database@sha256:[0-9a-f]{64}' <<< "$images"; then
-  pass "LiteLLM pinned by digest"
-else
-  fail "LiteLLM is not pinned by digest"
-fi
-
 if grep -qE '(:latest|:main)$' <<< "$images"; then
   fail "an image uses a floating tag (:latest/:main)"
 else
@@ -88,24 +102,34 @@ fi
 # --- database name ----------------------------------------------------------
 if grep -q 'POSTGRES_DB: mw_platform' <<< "$resolved"; then pass "single logical database mw_platform"; else fail "POSTGRES_DB is not mw_platform"; fi
 
-# --- ai opt-out removes the engine, keeps the platform ---------------------
-filtered="$(grep -vxE 'litellm' <<< "$services")"
-if grep -qx "mw-cp" <<< "$filtered" && ! grep -qx "litellm" <<< "$filtered"; then
+# --- ai opt-out removes the runtime, keeps the platform --------------------
+filtered="$(grep -vxE 'mw-ai-runtime' <<< "$services")"
+if grep -qx "mw-cp" <<< "$filtered" && ! grep -qx "mw-ai-runtime" <<< "$filtered"; then
   pass "--without-ai leaves cp/rid/postgres/caddy intact"
 else
   fail "--without-ai filtering would break the stack"
 fi
 
 # --- CP is the only AI entry point ----------------------------------------
-if grep -qE 'MW_AI_URL: "?http://litellm:4000"?' <<< "$resolved"; then
-  pass "mw-cp reaches LiteLLM on the internal network"
+if grep -qE 'MW_AI_URL: "?http://127\.0\.0\.1:4401"?' <<< "$resolved"; then
+  pass "mw-cp reaches the runtime over loopback only"
 else
-  fail "mw-cp is not wired to the internal LiteLLM address"
+  fail "mw-cp is not wired to the loopback runtime address"
 fi
-if grep -q 'target: /etc/mw-ai/litellm.config.yaml' <<< "$resolved"; then
-  pass "mw-cp reads the same catalog file as LiteLLM"
+if grep -q 'MW_AI_RUNTIME_TOKEN' <<< "$resolved"; then
+  pass "CP and the runtime share a token"
 else
-  fail "mw-cp does not mount the LiteLLM catalog"
+  fail "the runtime token is not configured"
+fi
+if grep -q 'target: /etc/mw-ai/catalog.json' <<< "$resolved"; then
+  pass "CP and the runtime read the same catalog file"
+else
+  fail "the AI catalog is not mounted"
+fi
+if grep -qi 'master_key\|LITELLM' <<< "$resolved"; then
+  fail "a LiteLLM master key is still configured"
+else
+  pass "no LiteLLM master key remains"
 fi
 
 # --- installer safety -------------------------------------------------------

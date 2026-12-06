@@ -24,7 +24,6 @@ declare -A SRC_REPO=(
   ["mw-lab"]="mw-lab"
   ["mw-mission"]="mw-mission"
   ["mw-cp"]="mw-cp"
-  ["mw-ai"]="mw-ai"
   ["mw-dock"]="mw-dock"
   ["mw-design"]="mw-design"
   ["mw-xv"]="mw-board"
@@ -61,7 +60,7 @@ Options:
   --profile <name>   Fleet profile (paas-minimal, lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full)
   --dir <path>       Installation directory (default: /opt/mw-stack)
   --no-start         Install and configure without starting containers
-  --without-ai       Exclude MW AI service from installation
+  --without-ai       Exclude the MW AI runtime from installation
   --with-tier2-backup Enable opt-in cloudflared Tier-2 backup
   -h, --help         Show this help message
 EOF
@@ -241,7 +240,7 @@ generate_env() {
 
   echo "[mw-stack] Generating cryptographic secrets in $env_file..."
   local api_secret jwt_secret enc_key pg_pass session_secret domain
-  local cp_db_pass rid_db_pass ai_db_pass litellm_key litellm_salt ai_client_secret
+  local cp_db_pass rid_db_pass ai_db_pass ai_runtime_token
   api_secret="$(openssl rand -hex 24)"
   jwt_secret="$(openssl rand -hex 24)"
   enc_key="$(openssl rand -hex 24)"
@@ -250,9 +249,7 @@ generate_env() {
   cp_db_pass="$(openssl rand -hex 24)"
   rid_db_pass="$(openssl rand -hex 24)"
   ai_db_pass="$(openssl rand -hex 24)"
-  litellm_key="sk-$(openssl rand -hex 24)"
-  litellm_salt="$(openssl rand -hex 32)"
-  ai_client_secret="$(openssl rand -hex 32)"
+  ai_runtime_token="$(openssl rand -hex 32)"
 
   # No domain needed: derive a public hostname from the VPS IP via nip.io.
   # The user can configure a real domain later from the mw-cp UI.
@@ -286,9 +283,7 @@ generate_env() {
     -e "s|^MW_DB_CP_PASSWORD=.*|MW_DB_CP_PASSWORD=${cp_db_pass}|" \
     -e "s|^MW_DB_RID_PASSWORD=.*|MW_DB_RID_PASSWORD=${rid_db_pass}|" \
     -e "s|^MW_DB_AI_PASSWORD=.*|MW_DB_AI_PASSWORD=${ai_db_pass}|" \
-    -e "s|^MW_LITELLM_MASTER_KEY=.*|MW_LITELLM_MASTER_KEY=${litellm_key}|" \
-    -e "s|^MW_LITELLM_SALT_KEY=.*|MW_LITELLM_SALT_KEY=${litellm_salt}|" \
-    -e "s|^MW_AI_CLIENT_SECRET=.*|MW_AI_CLIENT_SECRET=${ai_client_secret}|" \
+    -e "s|^MW_AI_RUNTIME_TOKEN=.*|MW_AI_RUNTIME_TOKEN=${ai_runtime_token}|" \
     "$env_file"
   $SUDO chmod 600 "$env_file"
 }
@@ -459,10 +454,10 @@ start_stack() {
   local -a services=()
   mapfile -t services < <($SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" config --services)
   if [[ "$WITHOUT_AI" -eq 1 ]]; then
-    echo "[mw-stack] --without-ai: excluding the LiteLLM AI engine."
+    echo "[mw-stack] --without-ai: excluding the AI runtime."
     local -a filtered=()
     for svc in "${services[@]}"; do
-      if [[ "$svc" == "litellm" ]]; then
+      if [[ "$svc" == "mw-ai-runtime" ]]; then
         continue
       fi
       filtered+=("$svc")

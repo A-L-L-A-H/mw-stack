@@ -184,12 +184,12 @@ services:
       MW_RID_URL: "http://mw-rid:4480"
       MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
       MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
-      # AI: CP is the only authorized entry point. It reads the LiteLLM
-      # catalog for aliases/policy and proxies requests with the master key,
-      # which never leaves the server.
-      MW_AI_URL: "http://litellm:4000"
-      MW_AI_CONFIG_PATH: "/etc/mw-ai/litellm.config.yaml"
-      MW_LITELLM_MASTER_KEY: "${MW_LITELLM_MASTER_KEY:?MW_LITELLM_MASTER_KEY is required}"
+      # AI: CP is the only authorized entry point. It reads the catalog for
+      # aliases/policy and proxies requests to the sibling runtime over
+      # loopback with the shared token, which never leaves the server.
+      MW_AI_URL: "http://127.0.0.1:4401"
+      MW_AI_CATALOG: "/etc/mw-ai/catalog.json"
+      MW_AI_RUNTIME_TOKEN: "${MW_AI_RUNTIME_TOKEN:?MW_AI_RUNTIME_TOKEN is required}"
       MW_API_SECRET: "${MW_API_SECRET:-}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
       MW_SESSION_SECRET: "${MW_SESSION_SECRET:-}"
@@ -198,12 +198,10 @@ services:
       MW_ENABLE_MWUI_EMBEDDED: "on"
     volumes:
       - mw_cp_data:/data
-      # Same catalog file LiteLLM runs with: CP validates it and enforces the
-      # mw-free policy from the exact configuration the engine uses.
-      - ./litellm.config.yaml:/etc/mw-ai/litellm.config.yaml:ro
+      # The catalog the runtime executes from: CP validates it and enforces the
+      # mw-free policy from the exact configuration in force.
+      - ./catalog.json:/etc/mw-ai/catalog.json:ro
     depends_on:
-      litellm:
-        condition: service_started
       mw-rid:
         condition: service_started
     healthcheck:
@@ -247,46 +245,63 @@ services:
       - mw-control
 
   # ---------------------------------------------------------------------------
-  # AI / PAAS-MINIMAL / BUSINESS / FULL — LiteLLM engine (internal only)
+  # AI / PAAS-MINIMAL / BUSINESS / FULL — MW AI runtime (loopback only)
   #
-  # Official image, pinned by digest (never `latest`). Owns routing, retries,
-  # fallbacks, provider adapters, streaming and spend accounting. The catalog
-  # is the mounted config file; provider keys come from the environment.
-  # No published port and no Caddy route: only MW AI can reach it.
+  # The same binary as mw-cp, started as `ai-runtime`: Bifrost (Apache-2.0, Go)
+  # is linked in, so there is no separate engine image, no Python, and no
+  # second database. It shares the CP container's network namespace, so it is
+  # reachable at 127.0.0.1:4401 by CP and by nothing else: no published port,
+  # no Caddy route, no inter-container address.
+  #
+  # Crash isolation is why it is a separate process rather than a goroutine:
+  # a provider adapter fault restarts the runtime, not the control plane.
   # ---------------------------------------------------------------------------
-  litellm:
-    image: ${MW_LITELLM_IMAGE:-ghcr.io/berriai/litellm-database}@${MW_LITELLM_DIGEST:-sha256:0b9a8c762e63f221150fb75c8b2d67ceaa964c967c5cb31bd1de97bc40decf31}
-    container_name: mw-litellm
+  mw-ai-runtime:
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-cp:${MW_IMAGE_TAG:-latest}
+    container_name: mw-ai-runtime
     restart: unless-stopped
-    mem_limit: 512m
+    # Measured baseline with all providers configured: ~71 MB working set,
+    # ~113 MB private. The headroom covers streaming buffers and a large
+    # request body (the runtime caps bodies at 16 MiB).
+    mem_limit: 256m
     profiles: ["paas-minimal", "business", "full"]
-    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
+    command: ["ai-runtime", "--listen", "127.0.0.1:4401", "--catalog", "/etc/mw-ai/catalog.json"]
+    network_mode: "service:mw-cp"
     environment:
-      LITELLM_MASTER_KEY: "${MW_LITELLM_MASTER_KEY:?MW_LITELLM_MASTER_KEY is required}"
-      LITELLM_SALT_KEY: "${MW_LITELLM_SALT_KEY:?MW_LITELLM_SALT_KEY is required}"
-      DATABASE_URL: "postgresql://mw_ai:${MW_DB_AI_PASSWORD:?MW_DB_AI_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-mw_platform}"
-      STORE_MODEL_IN_DB: "False"
-      LITELLM_LOG: "${MW_LITELLM_LOG_LEVEL:-INFO}"
+      MW_AI_RUNTIME_TOKEN: "${MW_AI_RUNTIME_TOKEN:?MW_AI_RUNTIME_TOKEN is required}"
+      # Provider credentials. A provider whose key is empty is skipped at
+      # startup, so a partial configuration degrades one provider only. These
+      # names must match the catalog's `keys` map: a provider listed here but
+      # absent from the catalog is never handed to Bifrost.
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       GROQ_API_KEY: "${GROQ_API_KEY:-}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
-      NVIDIA_NIM_API_KEY: "${NVIDIA_NIM_API_KEY:-}"
-      KILO_API_KEY: "${KILO_API_KEY:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      MISTRAL_API_KEY: "${MISTRAL_API_KEY:-}"
+      COHERE_API_KEY: "${COHERE_API_KEY:-}"
+      XAI_API_KEY: "${XAI_API_KEY:-}"
+      PERPLEXITY_API_KEY: "${PERPLEXITY_API_KEY:-}"
+      CEREBRAS_API_KEY: "${CEREBRAS_API_KEY:-}"
+      FIREWORKS_API_KEY: "${FIREWORKS_API_KEY:-}"
+      NEBIUS_API_KEY: "${NEBIUS_API_KEY:-}"
+      HUGGINGFACE_API_KEY: "${HUGGINGFACE_API_KEY:-}"
+      OLLAMA_API_KEY: "${OLLAMA_API_KEY:-}"
+      VLLM_API_KEY: "${VLLM_API_KEY:-}"
     volumes:
-      - ./litellm.config.yaml:/app/config.yaml:ro
+      - ./catalog.json:/etc/mw-ai/catalog.json:ro
     depends_on:
-      postgres:
-        condition: service_healthy
+      mw-cp:
+        condition: service_started
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=5).status == 200 else 1)"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4401/health/liveliness >/dev/null 2>&1 || exit 1"]
       interval: 15s
-      timeout: 10s
+      timeout: 5s
       retries: 5
-      start_period: 60s
+      start_period: 20s
     security_opt:
       - no-new-privileges:true
-    networks:
-      - mw-control
 
   # ---------------------------------------------------------------------------
   # SAAS / FULL — Dock + Design + Board

@@ -23,8 +23,15 @@
 |---------|--------|------|
 | **mw-cp** | Control plane + UI (kelola aplikasi, domain, database) | `4440` |
 | **mw-rid** | Identity provider (OIDC) | `4480` |
+| **mw-ai-runtime** | Eksekusi AI lewat Bifrost (loopback saja) | internal |
 | **postgres** | Database sistem | internal |
 | **caddy** | Reverse proxy + HTTPS otomatis (on-demand TLS) | `80` / `443` |
+
+> **AI plane:** `mw-ai-runtime` adalah binary yang sama dengan `mw-cp`, dijalankan
+> sebagai subcommand `ai-runtime`. Bifrost di-link langsung, jadi tidak ada image
+> engine terpisah dan tidak ada Python di jalur serving. Runtime hanya mendengar
+> di `127.0.0.1:4401` dan hanya bisa diakses oleh `mw-cp`; kredensial provider
+> hanya dibaca dari environment. Lihat `mw-ai/vendors/bifrost/VENDOR.md`.
 
 Cocok untuk: deploy aplikasi Docker, Git repo, atau Compose stack lewat UI — tanpa vendor lock-in.
 
@@ -89,6 +96,7 @@ Semua ada di `/opt/mw-stack/.env` (mode `600`, secrets di-generate otomatis).
 | `MW_CADDY_ASK_TOKEN` | auto | Token on-demand TLS |
 | `MW_CONTROL_SUBNET` | `172.18.0.0/16` | Subnet jaringan kontrol |
 | `MW_SESSION_SECRET` | auto | signing key sesi web |
+| `MW_AI_RUNTIME_TOKEN` | auto | token bersama `mw-cp` ↔ `mw-ai-runtime` (wajib) |
 
 Detail lengkap: [.env.example](.env.example)
 
@@ -126,8 +134,15 @@ bash -n scripts/ops/deploy-paas-mvp.sh
 |---------|------|------|
 | **mw-cp** | Control plane + UI (apps, domains, databases) | `4440` |
 | **mw-rid** | OIDC identity provider | `4480` |
+| **mw-ai-runtime** | AI execution through Bifrost (loopback only) | internal |
 | **postgres** | System database | internal |
 | **caddy** | Reverse proxy + automatic HTTPS (on-demand TLS) | `80` / `443` |
+
+> **AI plane:** `mw-ai-runtime` is the same binary as `mw-cp`, started as the
+> `ai-runtime` subcommand. Bifrost is linked in, so there is no separate engine
+> image and no Python in the serving path. The runtime listens on
+> `127.0.0.1:4401` only and is reachable only from `mw-cp`; provider credentials
+> come from the environment. See `mw-ai/vendors/bifrost/VENDOR.md`.
 
 Use it to deploy Docker images, Git repos, or Compose stacks from a UI — no vendor lock-in.
 
@@ -192,6 +207,7 @@ Everything lives in `/opt/mw-stack/.env` (mode `600`, secrets generated automati
 | `MW_CADDY_ASK_TOKEN` | auto | On-demand TLS token |
 | `MW_CONTROL_SUBNET` | `172.18.0.0/16` | Control network subnet |
 | `MW_SESSION_SECRET` | auto | Web session signing key |
+| `MW_AI_RUNTIME_TOKEN` | auto | Shared `mw-cp` ↔ `mw-ai-runtime` token (required) |
 
 Full reference: [.env.example](.env.example)
 
