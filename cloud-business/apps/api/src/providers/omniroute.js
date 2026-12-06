@@ -31,6 +31,7 @@ function keyName(organizationId, resourceId) {
 
 export function createOmniRouteAdapter({
   baseUrl,
+  inferenceBaseUrl,
   managementToken,
   allowedModels,
   requestLimit = 60,
@@ -55,6 +56,11 @@ export function createOmniRouteAdapter({
     throw new Error("OmniRoute monthly budget must be greater than zero");
   }
   const base = endpoint.toString().replace(/\/$/, "");
+  const inferenceEndpoint = new URL(inferenceBaseUrl || base);
+  if (!["http:", "https:"].includes(inferenceEndpoint.protocol) || inferenceEndpoint.username || inferenceEndpoint.password) {
+    throw new Error("OmniRoute inference base URL must be an HTTP(S) URL without embedded credentials");
+  }
+  const inferenceBase = inferenceEndpoint.toString().replace(/\/$/, "");
 
   async function request(path, { method = "GET", body, allowNotFound = false } = {}) {
     let response;
@@ -112,7 +118,7 @@ export function createOmniRouteAdapter({
   async function ensureInferenceAuth() {
     let response;
     try {
-      response = await fetchImpl(base + "/v1/models", { signal: AbortSignal.timeout(timeoutMs) });
+      response = await fetchImpl(inferenceBase + "/v1/models", { signal: AbortSignal.timeout(timeoutMs) });
     } catch {
       throw safeError("omniroute_health_unavailable", true);
     }
