@@ -76,7 +76,7 @@ The customer portal supports tenant-scoped application requests and OmniRoute AI
    bash scripts/bind-tenant-provider.sh <organization-id> <project-uuid> <server-uuid> <environment-uuid>
    ```
 3. Set `PROVISIONING_ENABLED=true` to enable application requests.
-4. Configure upstream provider connections in the private OmniRoute dashboard. Create an admin-scoped Access Token and set `OMNIROUTE_MANAGEMENT_TOKEN`. Set `OMNIROUTE_ALLOWED_MODELS_JSON` to an explicit, non-empty list of exact model IDs. The default per-key budget is USD 5/month and the default request limit is 60 requests/minute.
+4. Configure upstream provider connections in the private OmniRoute dashboard. Create a dedicated management API key with the `manage` scope and set `OMNIROUTE_MANAGEMENT_TOKEN`. Set `OMNIROUTE_ALLOWED_MODELS_JSON` to an explicit, non-empty list of exact model IDs. The default per-key budget is USD 5/month and the default request limit is 60 requests/minute.
 5. Set `AI_PROVISIONING_ENABLED=true` to enable tenant AI keys. The worker verifies OmniRoute API-key enforcement, creates a per-resource key, applies model/rate/budget policy, and stores the issued key encrypted.
 6. Configure DNS for `AI_DOMAIN`; only after verifying inference-key enforcement should you set `AI_PUBLIC_ENABLED=true`. The public router exposes only `/v1/*`; OmniRoute dashboard and `/api/*` management routes remain private.
 
