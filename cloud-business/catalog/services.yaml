@@ -21,13 +21,14 @@ catalog:
     license: BSD-3-Clause
     status: installed
     owner: cloud-business-compose
-  - id: bifrost
+  - id: omniroute
     category: ai
-    role: production-model-gateway
-    source: https://github.com/maximhq/bifrost
-    license: Apache-2.0
+    role: tenant-facing-model-router
+    source: https://github.com/diegosouzapw/OmniRoute
+    license: MIT
     status: installed
-    owner: bifrost
+    owner: omniroute
+    notes: Keep dashboard and management API private; expose only the OpenAI-compatible inference API bridge.
   - id: nine-router
     category: ai
     role: coding-agent-router
