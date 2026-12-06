@@ -27,7 +27,7 @@ CREATE POLICY tenant_usage_events_isolation ON tenant_usage_events
   WITH CHECK (organization_id = current_setting('app.current_organization_id', true));
 REVOKE ALL ON tenant_usage_events FROM cloud_api;
 GRANT SELECT ON tenant_usage_events TO cloud_api;
-GRANT SELECT, INSERT ON tenant_usage_events TO cloud_worker;
+GRANT SELECT, INSERT, UPDATE ON tenant_usage_events TO cloud_worker;
 CREATE TABLE IF NOT EXISTS tenant_usage_sync_state (
   source TEXT PRIMARY KEY,
   last_window_end TIMESTAMPTZ NOT NULL,
