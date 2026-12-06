@@ -22,7 +22,7 @@ function makePool({ resource, aiCount = 0, usage = null } = {}) {
           if (sql.includes("SELECT r.id, r.name")) return { rows: [] };
           if (sql.startsWith("SELECT id, kind, status, configuration")) return { rows: resource ? [resource] : [] };
           if (sql.startsWith("INSERT INTO tenant_resources")) return {
-            rows: [{ id: resourceId, name: "tenant-ai", kind: "ai_gateway", status: "pending", provider: "bifrost", created_at: "2026-12-06", updated_at: "2026-12-06" }]
+            rows: [{ id: resourceId, name: "tenant-ai", kind: "ai_gateway", status: "pending", provider: "omniroute", created_at: "2026-12-06", updated_at: "2026-12-06" }]
           };
           if (sql.startsWith("INSERT INTO provisioning_jobs")) return { rows: [{ id: "job-ai-1" }] };
           return { rows: [] };
@@ -41,7 +41,7 @@ async function createApp(pool, aiProvisioningEnabled = true, scopes = ["resource
   };
   await registerTenantRoutes(app, {
     pool, authenticateOrganization, aiProvisioningEnabled, aiPublicEnabled,
-    bifrostPublicBaseUrl: "https://ai.example.com"
+    omniroutePublicBaseUrl: "https://ai.example.com"
   });
   await app.ready();
   return app;
@@ -80,9 +80,9 @@ test("AI gateway provisioning remains disabled until configured", async () => {
   assert.equal(pool.calls.length, 0);
 });
 
-test("tenant owner can retrieve only its encrypted Bifrost credential", async () => {
-  process.env.BIFROST_KEY_ENCRYPTION_KEY = encryptionKey;
-  const encrypted = encryptSecret("sk-bf-tenant-secret", encryptionKey);
+test("tenant owner can retrieve only its encrypted OmniRoute credential", async () => {
+  process.env.OMNIROUTE_KEY_ENCRYPTION_KEY = encryptionKey;
+  const encrypted = encryptSecret("sk-tenant-secret", encryptionKey);
   const pool = makePool({
     resource: {
       id: resourceId,
@@ -94,8 +94,8 @@ test("tenant owner can retrieve only its encrypted Bifrost credential", async ()
   const app = await createApp(pool);
   const response = await app.inject({ url: "/api/v1/tenant/resources/" + resourceId + "/credential" });
   assert.equal(response.statusCode, 200);
-  assert.equal(response.json().key, "sk-bf-tenant-secret");
-  assert.equal(response.json().baseUrl, "https://ai.example.com");
+  assert.equal(response.json().key, "sk-tenant-secret");
+  assert.equal(response.json().baseUrl, "https://ai.example.com/v1");
   assert.equal(response.headers["cache-control"], "no-store");
   const query = pool.calls.find((call) => call.sql.startsWith("SELECT id, kind"));
   assert.deepEqual(query.params, [resourceId, orgId]);
@@ -109,13 +109,13 @@ test("credential retrieval requires resource management permission", async () =>
 });
 
 test("AI credential is withheld until the public inference route is enabled", async () => {
-  process.env.BIFROST_KEY_ENCRYPTION_KEY = encryptionKey;
+  process.env.OMNIROUTE_KEY_ENCRYPTION_KEY = encryptionKey;
   const pool = makePool({
     resource: {
       id: resourceId,
       kind: "ai_gateway",
       status: "ready",
-      configuration: { credential: encryptSecret("sk-bf-tenant-secret", encryptionKey) }
+      configuration: { credential: encryptSecret("sk-tenant-secret", encryptionKey) }
     }
   });
   const app = await createApp(pool, true, ["resource:read", "resource:manage"], false);
@@ -125,7 +125,7 @@ test("AI credential is withheld until the public inference route is enabled", as
   assert.equal(pool.calls.length, 0);
 });
 
-test("tenant AI gateway quota is enforced before creating a Bifrost key", async () => {
+test("tenant AI gateway quota is enforced before creating a OmniRoute key", async () => {
   const pool = makePool({ aiCount: 2 });
   const app = await createApp(pool);
   const response = await app.inject({
