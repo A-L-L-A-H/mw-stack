@@ -20,3 +20,15 @@ jobs:
           docker compose --env-file .env.example --profile paas-minimal config -q
           docker compose --env-file .env.example --profile id config -q
 
+  verify:
+    name: Stack Verification
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify stack
+        run: ./scripts/verify-stack.sh .env.example
+
