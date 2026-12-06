@@ -189,5 +189,15 @@ export function createBifrostAdapter({
     return { externalId: id, key };
   }
 
-  return { ensureInferenceAuth, ensureCustomer, createVirtualKey };
+  async function listUsageLogs({ startTime, endTime, limit = 1000, offset = 0 }) {
+    const params = new URLSearchParams({
+      start_time: startTime,
+      end_time: endTime,
+      limit: String(limit),
+      offset: String(offset)
+    });
+    return request("/api/logs?" + params.toString());
+  }
+
+  return { ensureInferenceAuth, ensureCustomer, createVirtualKey, listUsageLogs };
 }
