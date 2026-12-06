@@ -57,7 +57,7 @@ OmniRoute is the only AI router in this stack.
 9. AI usage is polled per key ID from OmniRoute's management analytics API and upserted into tenant_usage_events. The customer portal shows current-month spend, requests, and token counts.
 10. Enable AI_PROVISIONING_ENABLED=true only after the management token, explicit model allowlist, and encryption key are configured. Configure DNS for AI_DOMAIN and set AI_PUBLIC_ENABLED=true only after the public router has been verified to expose /v1/* only.
 
-OmniRoute's dashboard, /api/* management endpoints, and local admin port remain private. Only the inference /v1/* route can be public. Keep OMNIROUTE_INITIAL_PASSWORD, OMNIROUTE_WS_BRIDGE_SECRET, OMNIROUTE_MANAGEMENT_TOKEN, and OMNIROUTE_KEY_ENCRYPTION_KEY in protected backups. Do not rotate the encryption key without a tested re-encryption procedure.
+OmniRoute's dashboard and /api/* management endpoints remain private. The dashboard is loopback-bound; the separate API bridge listens only on the internal Docker network and is the Traefik target for the public /v1/* route. OmniRoute uses the existing Valkey service through its Redis-compatible REDIS_URL, so the stack does not add a second Redis database. Keep OMNIROUTE_INITIAL_PASSWORD, OMNIROUTE_WS_BRIDGE_SECRET, OMNIROUTE_MANAGEMENT_TOKEN, and OMNIROUTE_KEY_ENCRYPTION_KEY in protected backups. Do not rotate the encryption key without a tested re-encryption procedure.
 
 ## Tenant quotas
 
