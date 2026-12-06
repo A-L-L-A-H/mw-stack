@@ -163,6 +163,36 @@ export async function reconcileProviderResources({ pool, adapter, limit = 50 }) 
   return changed;
 }
 
+export async function reconcileBifrostBudgets({ pool, adapter, defaultBudget = 5 }) {
+  if (!adapter) return 0;
+  const customers = await pool.query(
+    "SELECT b.organization_id, b.bifrost_customer_id, COALESCE(q.max_monthly_ai_usd, $1)::numeric AS budget_usd FROM tenant_ai_bindings b LEFT JOIN tenant_quotas q ON q.organization_id = b.organization_id",
+    [defaultBudget]
+  );
+  let updated = 0;
+  for (const customer of customers.rows) {
+    try {
+      await adapter.setCustomerBudget(customer.bifrost_customer_id, Number(customer.budget_usd));
+      updated += 1;
+    } catch (error) {
+      console.warn("[cloud-worker] Bifrost customer budget sync deferred", error?.code || "budget_sync_failed");
+    }
+  }
+  const keys = await pool.query(
+    "SELECT r.external_id, COALESCE(q.max_monthly_ai_usd, $1)::numeric AS budget_usd FROM tenant_resources r LEFT JOIN tenant_quotas q ON q.organization_id = r.organization_id WHERE r.provider = 'bifrost' AND r.external_id IS NOT NULL",
+    [defaultBudget]
+  );
+  for (const key of keys.rows) {
+    try {
+      await adapter.setVirtualKeyBudget(key.external_id, Number(key.budget_usd));
+      updated += 1;
+    } catch (error) {
+      console.warn("[cloud-worker] Bifrost virtual key budget sync deferred", error?.code || "budget_sync_failed");
+    }
+  }
+  return updated;
+}
+
 export async function reconcileBifrostUsage({ pool, prometheusBaseUrl, fetchImpl = fetch, now = Date.now() }) {
   if (!prometheusBaseUrl) return 0;
   const windowSeconds = 300;
@@ -287,10 +317,15 @@ async function main() {
   process.on("SIGINT", () => { stopping = true; });
   let nextReconcileAt = 0;
   let nextUsageSyncAt = 0;
+  let nextBudgetSyncAt = 0;
   console.info("[cloud-worker] provisioning worker started");
   try {
     while (!stopping) {
       try {
+        if (bifrostAdapter && Date.now() >= nextBudgetSyncAt) {
+          await reconcileBifrostBudgets({ pool, adapter: bifrostAdapter, defaultBudget: process.env.DEFAULT_AI_MONTHLY_BUDGET_USD || 5 });
+          nextBudgetSyncAt = Date.now() + 300000;
+        }
         if (bifrostAdapter && Date.now() >= nextUsageSyncAt) {
           try {
             await reconcileBifrostUsage({ pool, prometheusBaseUrl: process.env.PROMETHEUS_BASE_URL || "http://prometheus:9090" });
