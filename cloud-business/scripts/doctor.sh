@@ -15,3 +15,12 @@ for item in "Console:3005" "Logto auth:3011" "Logto admin:3012" "Forgejo:3000" "
     printf "  INFO %s (%s) — no generic HTTP response; inspect container health/logs\n" "$name" "$port"
   fi
 done
+
+echo
+echo "OmniRoute inference bridge authentication:"
+if docker compose --env-file .env -f compose.yaml exec -T omniroute node -e 'fetch("http://127.0.0.1:20129/v1/models").then((r) => process.exit([401, 403].includes(r.status) ? 0 : 1)).catch(() => process.exit(1))'; then
+  echo "  OK   anonymous inference requests are rejected"
+else
+  echo "  FAIL anonymous inference request was not rejected; keep AI_PROVISIONING_ENABLED=false" >&2
+  exit 1
+fi
