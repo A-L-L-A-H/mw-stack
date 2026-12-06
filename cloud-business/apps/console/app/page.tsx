@@ -160,7 +160,7 @@ export default async function Home() {
             </div>
           </section>
         )}
-        <div className="notice">Customer workspace is organization-scoped. Application and AI gateway requests are available only when the platform operator enables the corresponding providers. Consolidated usage metering, subscription billing, quotas beyond provider budgets, and member self-service are not yet available. Host inventory is never exposed to customer accounts.</div>
+        <div className="notice">Customer workspace is organization-scoped. Application and AI gateway requests are available only when the platform operator enables the corresponding providers. AI spend/token metering is available; compute/storage usage billing, subscriptions, payment processing, quotas for other service classes, and member self-service are not yet available. Host inventory is never exposed to customer accounts.</div>
         <footer><span>IDENTITY · LOGTO ORGANIZATIONS</span><span>ISOLATED CUSTOMER VIEW · NO HOST INVENTORY</span></footer>
       </main>
     );
