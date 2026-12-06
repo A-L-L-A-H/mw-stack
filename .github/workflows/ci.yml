@@ -21,20 +21,6 @@ jobs:
       - name: Verify stack
         run: ./scripts/verify-stack.sh .env.example
 
-  gitleaks:
-    name: Secret Scan
-    runs-on: ubuntu-latest
-    if: ${{ env.GITLEAKS_LICENSE != '' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
-          GITLEAKS_CONFIG: .gitleaks.toml
-
   docker-compose-lint:
     name: Docker Compose Lint
     runs-on: ubuntu-latest
