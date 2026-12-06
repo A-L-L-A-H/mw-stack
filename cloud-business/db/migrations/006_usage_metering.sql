@@ -1,4 +1,4 @@
--- Metered Bifrost request events. Content is never stored here.
+-- Metered OmniRoute API-key usage events. Content is never stored here.
 BEGIN;
 CREATE TABLE IF NOT EXISTS tenant_usage_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
