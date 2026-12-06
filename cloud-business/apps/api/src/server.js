@@ -19,7 +19,7 @@ const logtoAudience = process.env.LOGTO_API_RESOURCE;
 const tenantPool = databaseUrl ? new pg.Pool({ connectionString: databaseUrl, max: 10, idleTimeoutMillis: 30000 }) : null;
 if (tenantPool && logtoIssuer && logtoAudience && process.env.LOGTO_JWKS_URI) {
   const authenticateOrganization = createOrganizationAuthenticator({ issuer: logtoIssuer, audience: logtoAudience, jwksUri: process.env.LOGTO_JWKS_URI });
-  await registerTenantRoutes(app, { pool: tenantPool, authenticateOrganization, provisioningEnabled: process.env.PROVISIONING_ENABLED === "true", aiProvisioningEnabled: process.env.AI_PROVISIONING_ENABLED === "true", aiPublicEnabled: process.env.AI_PUBLIC_ENABLED === "true", omniRoutePublicBaseUrl: (process.env.AI_PUBLIC_BASE_URL || "https://ai.example.com").replace(/\\/$/, "") + "/v1" });
+  await registerTenantRoutes(app, { pool: tenantPool, authenticateOrganization, provisioningEnabled: process.env.PROVISIONING_ENABLED === "true", aiProvisioningEnabled: process.env.AI_PROVISIONING_ENABLED === "true", aiPublicEnabled: process.env.AI_PUBLIC_ENABLED === "true", omniRoutePublicBaseUrl: (process.env.AI_PUBLIC_BASE_URL || "https://ai.example.com").replace(/\/$/, "") + "/v1" });
 } else {
   for (const path of ["/api/v1/tenant/context", "/api/v1/tenant/resources"]) {
     app.get(path, async (_request, reply) => {
