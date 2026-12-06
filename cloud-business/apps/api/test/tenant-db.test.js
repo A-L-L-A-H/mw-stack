@@ -74,6 +74,10 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
     assert.equal(role.rows[0].rolbypassrls, false);
     const noAiBindingAccess = await api.query("SELECT has_table_privilege(current_user, 'tenant_ai_bindings', 'SELECT') AS allowed");
     assert.equal(noAiBindingAccess.rows[0].allowed, false);
+    const noUsageWrite = await api.query("SELECT has_table_privilege(current_user, 'tenant_usage_events', 'UPDATE') AS allowed");
+    assert.equal(noUsageWrite.rows[0].allowed, false);
+    const noSyncStateAccess = await api.query("SELECT has_table_privilege(current_user, 'tenant_usage_sync_state', 'SELECT') AS allowed");
+    assert.equal(noSyncStateAccess.rows[0].allowed, false);
 
     const client = await api.connect();
     try {
@@ -131,6 +135,9 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
     worker = new pg.Pool({ connectionString: workerUrl.toString(), max: 1 });
     const workerRows = await worker.query("SELECT DISTINCT organization_id FROM tenant_resources ORDER BY organization_id");
     assert.deepEqual(workerRows.rows.map((row) => row.organization_id).sort(), [alpha, beta].sort());
+    await worker.query("INSERT INTO tenant_usage_sync_state (source, last_window_end) VALUES ('bifrost_prometheus', now()) ON CONFLICT (source) DO UPDATE SET last_window_end = EXCLUDED.last_window_end");
+    const syncState = await worker.query("SELECT source FROM tenant_usage_sync_state");
+    assert.deepEqual(syncState.rows.map((row) => row.source), ["bifrost_prometheus"]);
     const workerAiBindings = await worker.query("SELECT bifrost_customer_id FROM tenant_ai_bindings ORDER BY bifrost_customer_id");
     const workerUsage = await worker.query("SELECT organization_id FROM tenant_usage_events ORDER BY organization_id");
     assert.deepEqual(workerUsage.rows.map((row) => row.organization_id), [alpha, beta].sort());
