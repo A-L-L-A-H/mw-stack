@@ -49,7 +49,7 @@ OmniRoute is the only AI router in this stack.
 1. Start OmniRoute from Compose. Its dashboard is available only through the loopback binding (default host port 20129); do not publish the dashboard or management API through Traefik.
 2. Open the dashboard over SSH port forwarding and complete first-run setup using OMNIROUTE_INITIAL_PASSWORD.
 3. Add provider connections and credentials inside OmniRoute. Provider credentials remain in OmniRoute's persistent data volume; they are not copied into Cloud Business.
-4. Create an OmniRoute Access Token with the admin scope in Settings → Access Tokens. Store it as OMNIROUTE_MANAGEMENT_TOKEN in the protected .env. This credential is used only by cloud-worker for key management and usage administration; never put it in the Console or customer browser.
+4. Create a dedicated OmniRoute API key in the private API Manager dashboard and grant it only the `manage` scope. Store that key as OMNIROUTE_MANAGEMENT_TOKEN in the protected .env. This credential is used only by cloud-worker for key management and usage administration; never put it in the Console or customer browser.
 5. Set OMNIROUTE_ALLOWED_MODELS_JSON to an explicit, non-empty JSON array of exact model IDs that customers may use. Do not use an empty allowlist or wildcard.
 6. The worker creates one OmniRoute inference API key per AI resource, then applies the exact model allowlist, a per-key request limit, no-log policy, and a monthly USD budget through OmniRoute's management API. The API key is encrypted at rest with AES-256-GCM using OMNIROUTE_KEY_ENCRYPTION_KEY.
 7. OmniRoute's REQUIRE_API_KEY=true setting is mandatory. Before processing AI jobs, the worker checks that unauthenticated inference requests are rejected.
