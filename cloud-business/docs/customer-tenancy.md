@@ -44,7 +44,7 @@ Not yet supported: private repository credentials, build secrets, custom domains
 
 ## OmniRoute AI gateway provisioning
 
-OmniRoute is the only AI router in this stack. Bifrost is not installed, configured, or used.
+OmniRoute is the only AI router in this stack.
 
 1. Start OmniRoute from Compose. Its dashboard is available only through the loopback binding (default host port 20129); do not publish the dashboard or management API through Traefik.
 2. Open the dashboard over SSH port forwarding and complete first-run setup using OMNIROUTE_INITIAL_PASSWORD.
