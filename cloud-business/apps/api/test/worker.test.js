@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { processNextJob, reconcileBifrostUsage, reconcileProviderResources } from "../src/worker.js";
+import { processNextJob, reconcileBifrostBudgets, reconcileBifrostUsage, reconcileProviderResources } from "../src/worker.js";
 
 function makePool(job, context) {
   const calls = [];
@@ -264,4 +264,26 @@ test("worker skips Bifrost usage for keys not owned by Cloud Business tenants", 
   };
   const inserted = await reconcileBifrostUsage({ pool, prometheusBaseUrl: "http://prometheus:9090", fetchImpl, now });
   assert.equal(inserted, 0);
+});
+
+test("worker applies per-tenant AI budget overrides to Bifrost customers and keys", async () => {
+  const calls = [];
+  const pool = {
+    async query(sql) {
+      if (sql.startsWith("SELECT b.organization_id")) return {
+        rows: [{ organization_id: "org-alpha", bifrost_customer_id: "customer-1", budget_usd: "12.5" }]
+      };
+      if (sql.startsWith("SELECT r.external_id")) return {
+        rows: [{ external_id: "vk-1", budget_usd: "12.5" }]
+      };
+      throw new Error("unexpected query: " + sql);
+    }
+  };
+  const adapter = {
+    async setCustomerBudget(id, budget) { calls.push(["customer", id, budget]); },
+    async setVirtualKeyBudget(id, budget) { calls.push(["key", id, budget]); }
+  };
+  const updated = await reconcileBifrostBudgets({ pool, adapter, defaultBudget: 5 });
+  assert.equal(updated, 2);
+  assert.deepEqual(calls, [["customer", "customer-1", 12.5], ["key", "vk-1", 12.5]]);
 });
