@@ -337,11 +337,12 @@ bootstrap_image() {
 }
 
 bootstrap_profile_images() {
-  # paas-minimal uses GHCR images directly; no local registry bootstrap needed.
-  [[ "$PROFILE" == "paas-minimal" ]] && return 0
+  # Force local registry so compose pull uses locally built images
+  local env_file="$INSTALL_DIR/.env"
+  $SUDO sed -i 's|^MW_IMAGE_REGISTRY=.*|MW_IMAGE_REGISTRY=localhost:5000|' "$env_file"
 
   local -a images=()
-  mapfile -t images < <($SUDO docker compose -f "$INSTALL_DIR/docker-compose.yml" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" config --images 2>/dev/null || true)
+  mapfile -t images < <($SUDO docker compose -f "$INSTALL_DIR/docker-compose.yml" -f "$INSTALL_DIR/docker-compose.proxy.yml" --env-file "$env_file" --profile "$PROFILE" config --images 2>/dev/null || true)
 
   ensure_local_registry
 
@@ -363,9 +364,12 @@ start_stack() {
   echo "[mw-stack] Bootstrapping images for profile '${PROFILE}'..."
   bootstrap_profile_images
   echo "[mw-stack] Pulling images for profile '${PROFILE}'..."
-  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" pull
+  # Force local registry for pull
+  local env_file="$INSTALL_DIR/.env"
+  $SUDO sed -i 's|^MW_IMAGE_REGISTRY=.*|MW_IMAGE_REGISTRY=localhost:5000|' "$env_file"
+  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" pull
   echo "[mw-stack] Starting MoonWitness fleet (profile: ${PROFILE})..."
-  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" up -d --remove-orphans
+  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" up -d --remove-orphans
 }
 
 # Mint the single-use setup token and print the onboarding URL, so the
