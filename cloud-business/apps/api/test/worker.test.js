@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { processNextJob, reconcileBifrostBudgets, reconcileBifrostUsage, reconcileProviderResources } from "../src/worker.js";
+import { processNextJob, reconcileOmniRouteBudgets, reconcileOmniRouteUsage, reconcileProviderResources } from "../src/worker.js";
 
 function makePool(job, context) {
   const calls = [];
@@ -143,7 +143,7 @@ test("worker preserves last known state when provider status lookup fails", asyn
   assert.equal(calls.some((call) => call.sql.startsWith("UPDATE tenant_resources")), false);
 });
 
-test("worker provisions Bifrost AI keys and stores only encrypted credential material", async () => {
+test("worker provisions an OmniRoute inference key and stores only encrypted credential material", async () => {
   const calls = [];
   const pool = {
     async connect() {
@@ -163,127 +163,89 @@ test("worker provisions Bifrost AI keys and stores only encrypted credential mat
       calls.push({ sql, params });
       if (sql.startsWith("SELECT r.id")) return { rows: [{
         id: "resource-ai", name: "tenant-ai", kind: "ai_gateway", external_id: null,
-        configuration: {}, resource_provider: "bifrost", coolify_binding_provider: null
+        configuration: {}, resource_provider: "omniroute", max_monthly_ai_usd: "7"
       }] };
-      if (sql.startsWith("SELECT bifrost_customer_id")) return { rows: [] };
       return { rows: [] };
     }
   };
-  let customerOrg;
   let keyArgs;
-  const bifrostAdapter = {
-    async ensureCustomer(orgId) { customerOrg = orgId; return "bifrost-customer-1"; },
-    async createVirtualKey(args) { keyArgs = args; return { externalId: "vk-1", key: "sk-bf-super-secret" }; }
+  const omniRouteAdapter = {
+    async createVirtualKey(args) {
+      keyArgs = args;
+      return { externalId: "omni-key-1", key: "sk-tenant-super-secret", allowedModels: ["openai/gpt-4.1-mini"] };
+    }
   };
   const processed = await processNextJob({
-    pool, bifrostAdapter, secretKey: "a".repeat(64), maxAttempts: 5
+    pool, omniRouteAdapter, secretKey: "a".repeat(64), maxAttempts: 5
   });
   assert.equal(processed, true);
-  assert.equal(customerOrg, "org-alpha");
-  assert.equal(keyArgs.customerId, "bifrost-customer-1");
+  assert.equal(keyArgs.organizationId, "org-alpha");
   assert.equal(keyArgs.resourceId, "resource-ai");
+  assert.equal(keyArgs.budgetUsd, 7);
   const update = calls.find((call) => call.sql.startsWith("UPDATE tenant_resources SET provider"));
-  assert.equal(update.params[0], "bifrost");
-  assert.equal(update.params[1], "vk-1");
+  assert.equal(update.params[0], "omniroute");
+  assert.equal(update.params[1], "omni-key-1");
   assert.equal(update.params[2], "ready");
-  assert.equal(update.params[4].includes("sk-bf-super-secret"), false);
+  assert.equal(update.params[4].includes("sk-tenant-super-secret"), false);
   assert.equal(update.params[4].includes("ciphertext"), true);
+  assert.deepEqual(JSON.parse(update.params[4]).allowedModels, ["openai/gpt-4.1-mini"]);
 });
 
-test("worker meters Bifrost cost, tokens and upstream calls per tenant virtual key", async () => {
-  const now = 1800000000000;
-  const windowEnd = Math.floor(now / 300000) * 300 - 300;
-  const queries = [];
-  const inserts = [];
+test("worker imports per-key OmniRoute cost, tokens, and request counts", async () => {
+  const poolCalls = [];
   const pool = {
     async query(sql, params = []) {
-      if (sql.startsWith("SELECT last_window_end")) return { rows: [] };
+      poolCalls.push({ sql, params });
       if (sql.startsWith("SELECT id, organization_id, external_id")) {
-        return { rows: [{ id: "resource-ai", organization_id: "org-alpha", external_id: "vk-1" }] };
+        return { rows: [{ id: "resource-ai", organization_id: "org-alpha", external_id: "omni-key-1" }] };
       }
-      if (sql.startsWith("INSERT INTO tenant_usage_events")) {
-        inserts.push({ sql, params });
-        return { rowCount: 1, rows: [] };
-      }
+      if (sql.startsWith("INSERT INTO tenant_usage_events")) return { rowCount: 1, rows: [] };
       if (sql.startsWith("INSERT INTO tenant_usage_sync_state")) return { rowCount: 1, rows: [] };
       throw new Error("unexpected query: " + sql);
     }
   };
-  const fetchImpl = async (url) => {
-    const parsed = new URL(url);
-    const query = parsed.searchParams.get("query");
-    queries.push(query);
-    let value = "0";
-    if (query.includes("bifrost_cost_total")) value = "0.25";
-    else if (query.includes("bifrost_input_tokens_total")) value = "120";
-    else if (query.includes("bifrost_output_tokens_total")) value = "80";
-    else if (query.includes("bifrost_upstream_requests_total")) value = "2";
-    return new Response(JSON.stringify({
-      status: "success",
-      data: { result: [{
-        metric: { customer_id: "customer-1", virtual_key_id: "vk-1" },
-        values: [[String(windowEnd), value]]
-      }] }
-    }), { status: 200 });
+  let usageArgs;
+  const adapter = {
+    async getUsage(...args) {
+      usageArgs = args;
+      return {
+        requests: 12, inputTokens: 120, outputTokens: 80, totalTokens: 200,
+        costUsd: 0.25, firstRequest: "2026-12-01T00:00:00.000Z", lastRequest: "2026-12-06T00:00:00.000Z"
+      };
+    }
   };
-  const inserted = await reconcileBifrostUsage({ pool, prometheusBaseUrl: "http://prometheus:9090", fetchImpl, now });
-  assert.equal(inserted, 1);
-  assert.equal(queries.length, 4);
-  assert.equal(inserts.length, 1);
-  const params = inserts[0].params;
-  assert.equal(params[0], "org-alpha");
-  assert.equal(params[1], "resource-ai");
-  assert.equal(params[2], "customer-1:vk-1:" + windowEnd);
-  assert.equal(params[3], 2);
-  assert.equal(params[4], 0.25);
-  const metadata = JSON.parse(params[6]);
+  const now = Date.UTC(2026, 11, 6, 12, 0, 0);
+  const synced = await reconcileOmniRouteUsage({ pool, adapter, now });
+  assert.equal(synced, 1);
+  assert.equal(usageArgs[0], "omni-key-1");
+  assert.equal(usageArgs[1], "2026-12-01T00:00:00.000Z");
+  const insert = poolCalls.find((call) => call.sql.startsWith("INSERT INTO tenant_usage_events"));
+  assert.equal(insert.params[0], "org-alpha");
+  assert.equal(insert.params[1], "resource-ai");
+  assert.equal(insert.params[2], "omni-key-1:2026-12");
+  assert.equal(insert.params[3], 12);
+  assert.equal(insert.params[4], 0.25);
+  const metadata = JSON.parse(insert.params[5]);
   assert.equal(metadata.inputTokens, 120);
   assert.equal(metadata.outputTokens, 80);
   assert.equal(metadata.totalTokens, 200);
-  assert.equal(metadata.upstreamRequests, 2);
-  assert.equal(JSON.stringify(metadata).includes("prompt"), false);
+  assert.equal(metadata.upstreamRequests, 12);
 });
 
-test("worker skips Bifrost usage for keys not owned by Cloud Business tenants", async () => {
-  const now = 1800000000000;
-  const pool = {
-    async query(sql) {
-      if (sql.startsWith("SELECT last_window_end")) return { rows: [] };
-      if (sql.startsWith("SELECT id, organization_id, external_id")) return { rows: [] };
-      if (sql.startsWith("INSERT INTO tenant_usage_sync_state")) return { rowCount: 1, rows: [] };
-      throw new Error("usage should not be inserted for an unknown key");
-    }
-  };
-  const fetchImpl = async (url) => {
-    const query = new URL(url).searchParams.get("query");
-    const value = query.includes("bifrost_cost_total") ? "1" : "0";
-    return new Response(JSON.stringify({
-      status: "success",
-      data: { result: [{ metric: { customer_id: "manual", virtual_key_id: "manual-key" }, values: [["1799999700", value]] }] }
-    }), { status: 200 });
-  };
-  const inserted = await reconcileBifrostUsage({ pool, prometheusBaseUrl: "http://prometheus:9090", fetchImpl, now });
-  assert.equal(inserted, 0);
-});
-
-test("worker applies per-tenant AI budget overrides to Bifrost customers and keys", async () => {
+test("worker reconciles tenant monthly budget to each OmniRoute API key", async () => {
   const calls = [];
   const pool = {
-    async query(sql) {
-      if (sql.startsWith("SELECT b.organization_id")) return {
-        rows: [{ organization_id: "org-alpha", bifrost_customer_id: "customer-1", budget_usd: "12.5" }]
-      };
+    async query(sql, params = []) {
       if (sql.startsWith("SELECT r.external_id")) return {
-        rows: [{ external_id: "vk-1", budget_usd: "12.5" }]
+        rows: [{ external_id: "omni-key-1", budget_usd: "12.5" }]
       };
       throw new Error("unexpected query: " + sql);
     }
   };
   const adapter = {
-    async setCustomerBudget(id, budget) { calls.push(["customer", id, budget]); },
-    async setVirtualKeyBudget(id, budget) { calls.push(["key", id, budget]); }
+    async setKeyBudget(id, budget) { calls.push([id, budget]); }
   };
-  const updated = await reconcileBifrostBudgets({ pool, adapter, defaultBudget: 5 });
-  assert.equal(updated, 2);
-  assert.deepEqual(calls, [["customer", "customer-1", 12.5], ["key", "vk-1", 12.5]]);
+  const updated = await reconcileOmniRouteBudgets({ pool, adapter, defaultBudget: 5 });
+  assert.equal(updated, 1);
+  assert.deepEqual(calls, [["omni-key-1", 12.5]]);
 });
