@@ -19,7 +19,7 @@ The code and CI work for the Compose-based Cloud Business bootstrap is prepared 
 - Coolify application create/start/stop/restart adapter and provider reconciliation.
 - OmniRoute AI router integration: per-resource inference keys, model allowlists, rate limits, monthly USD budgets, encrypted credentials, and management API access kept private.
 - AI usage aggregation from OmniRoute per-key analytics.
-- Optional public AI ingress restricted to OmniRoute `/v1/*`.
+- Optional public AI ingress restricted to OmniRoute `/v1/*` through its internal API bridge; the dashboard remains loopback-only and rate-limit/cache state uses Valkey.
 - Compose deployment, installer, doctor, backup, quota, and provider-binding scripts.
 
 ## Deliberately not included
@@ -108,7 +108,7 @@ OMNIROUTE_ALLOWED_MODELS_JSON='["openai/gpt-4.1-mini","anthropic/claude-sonnet-4
 ## Stage 7 — expose inference only after key enforcement
 
 1. Point `AI_DOMAIN` to the VPS and set `AI_PUBLIC_BASE_URL` to the HTTPS origin.
-2. Confirm the Traefik router exposes only `/v1/*`; OmniRoute dashboard and `/api/*` management routes must remain private.
+2. Confirm the Traefik router forwards only `/v1/*` to the internal OmniRoute API bridge (container port 20129); the dashboard (container port 20128) and `/api/*` management routes must remain private.
 3. Verify unauthenticated inference is rejected and a valid tenant inference key works.
 4. Only then set `AI_PUBLIC_ENABLED=true`.
 
