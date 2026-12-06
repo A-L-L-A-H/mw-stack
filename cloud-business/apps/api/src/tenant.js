@@ -120,6 +120,40 @@ export async function registerTenantRoutes(app, { pool, authenticateOrganization
     }
   });
 
+  app.get("/api/v1/tenant/usage", {
+    preHandler: [authenticateOrganization, requireOrganizationPermission("resource:read")]
+  }, async (request, reply) => {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await setOrganizationContext(client, request.organizationAuth.organizationId);
+      const quota = await getTenantQuota(client, request.organizationAuth.organizationId);
+      const result = await client.query(
+        "SELECT COALESCE(sum(quantity), 0) AS upstream_requests, COALESCE(sum(amount_usd), 0) AS cost_usd, COALESCE(sum((metadata->>'inputTokens')::numeric), 0) AS input_tokens, COALESCE(sum((metadata->>'outputTokens')::numeric), 0) AS output_tokens, COALESCE(sum((metadata->>'totalTokens')::numeric), 0) AS total_tokens FROM tenant_usage_events WHERE organization_id = $1 AND source = 'bifrost_prometheus' AND occurred_at >= date_trunc('month', now())",
+        [request.organizationAuth.organizationId]
+      );
+      await client.query("COMMIT");
+      const row = result.rows[0] || {};
+      const costUsd = Number(row.cost_usd || 0);
+      return {
+        period: "current_month",
+        upstreamRequests: Number(row.upstream_requests || 0),
+        inputTokens: Number(row.input_tokens || 0),
+        outputTokens: Number(row.output_tokens || 0),
+        totalTokens: Number(row.total_tokens || 0),
+        costUsd,
+        budgetUsd: quota.maxMonthlyAiUsd,
+        remainingUsd: Math.max(0, quota.maxMonthlyAiUsd - costUsd)
+      };
+    } catch {
+      await client.query("ROLLBACK").catch(() => {});
+      reply.code(503);
+      return { error: "tenant_usage_unavailable" };
+    } finally {
+      client.release();
+    }
+  });
+
   app.get("/api/v1/tenant/quotas", {
     preHandler: [authenticateOrganization, requireOrganizationPermission("resource:read")]
   }, async (request, reply) => {
