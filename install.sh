@@ -337,9 +337,14 @@ bootstrap_image() {
 
   local repo="${SRC_REPO[$service]:-$service}"
   local src_dir="${SRC_DIR_ROOT}/${service}"
-  echo "[mw-stack] ${service}: building from https://github.com/A-L-L-A-H/${repo}.git -> ${image}"
+  # main can lag dev with broken Dockerfiles; build from the branch that works.
+  local branch="${MW_SRC_BRANCH:-main}"
+  case "$service" in
+    mw-rid) branch="${MW_RID_SRC_BRANCH:-dev}" ;;
+  esac
+  echo "[mw-stack] ${service}: building ${repo}@${branch} -> ${image}"
   rm -rf "$src_dir"
-  git clone --depth 1 "https://github.com/A-L-L-A-H/${repo}.git" "$src_dir" || {
+  git clone --depth 1 --branch "$branch" "https://github.com/A-L-L-A-H/${repo}.git" "$src_dir" || {
     echo "[mw-stack] ERROR: Cannot clone https://github.com/A-L-L-A-H/${repo}.git for ${service}. Verify the repo exists and is public." >&2
     return 1
   }
