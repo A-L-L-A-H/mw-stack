@@ -19,7 +19,7 @@ docker compose --env-file .env -f compose.yaml exec -T postgres \
 docker compose --env-file .env -f compose.yaml exec -T postgres pg_dump -U logto -d logto | gzip -9 > "$BACKUP_DIR/$STAMP-postgres-logto.sql.gz"
 
 echo "[cloud-business] Archiving active persistent volumes..."
-for service in valkey bifrost forgejo prometheus grafana loki nine-router freellmapi garage logto traefik; do
+for service in valkey omniroute forgejo prometheus grafana loki nine-router freellmapi garage logto traefik; do
   container="$(docker compose --env-file .env -f compose.yaml ps -q "$service" 2>/dev/null || true)"
   [[ -n "$container" ]] || continue
   while IFS= read -r volume; do
