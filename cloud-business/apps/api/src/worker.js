@@ -323,7 +323,11 @@ async function main() {
     while (!stopping) {
       try {
         if (bifrostAdapter && Date.now() >= nextBudgetSyncAt) {
-          await reconcileBifrostBudgets({ pool, adapter: bifrostAdapter, defaultBudget: process.env.DEFAULT_AI_MONTHLY_BUDGET_USD || 5 });
+          try {
+            await reconcileBifrostBudgets({ pool, adapter: bifrostAdapter, defaultBudget: process.env.DEFAULT_AI_MONTHLY_BUDGET_USD || 5 });
+          } catch (budgetError) {
+            console.warn("[cloud-worker] Bifrost budget sync deferred", budgetError?.code || "budget_sync_failed");
+          }
           nextBudgetSyncAt = Date.now() + 300000;
         }
         if (bifrostAdapter && Date.now() >= nextUsageSyncAt) {
