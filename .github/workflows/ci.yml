@@ -1,48 +1,110 @@
 name: CI
 
-on:
-  pull_request:
-    branches: [dev, main]
+"on":
   push:
     branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  security-events: write
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Docker Compose Lint
-    runs-on: ubuntu-latest
+  commitlint:
+    name: commitlint
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/dev'
     steps:
-      - uses: actions/checkout@v4
-      - name: Validate compose files
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26
+      - name: Install commitlint
+        run: npm install -g @commitlint/cli @commitlint/config-conventional
+      - name: Run commitlint
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          docker compose --env-file .env.example --profile paas-minimal config -q
-          docker compose --env-file .env.example --profile id config -q
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            npx commitlint --from="${PR_HEAD_SHA}^" --to="$PR_HEAD_SHA" --extends @commitlint/config-conventional
+          else
+            npx commitlint --from=HEAD~1 --to=HEAD --extends @commitlint/config-conventional
+          fi
 
   verify:
-    name: Stack Verification
-    runs-on: ubuntu-latest
-    continue-on-error: true
+    name: verify
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Shell syntax
+        run: |
+          find . -maxdepth 2 -name '*.sh' -not -path './node_modules/*' -print0 | xargs -0 -r bash -n
+
+      - name: Data validation
+        run: |
+          if [ -f scripts/verify-catalog.mjs ]; then node scripts/verify-catalog.mjs; fi
+          if [ -f scripts/validate-compose-security.mjs ]; then node scripts/validate-compose-security.mjs; fi
+          if [ -f registry/services.json ]; then node -e 'JSON.parse(require("fs").readFileSync("registry/services.json","utf8"))'; fi
+          if [ -f workspace.json ]; then node -e 'JSON.parse(require("fs").readFileSync("workspace.json","utf8"))'; fi
+          if [ -f scripts/verify-stack.sh ]; then bash ./scripts/verify-stack.sh .env.example; fi
+
+  security:
+    name: security
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Verify stack
-        run: ./scripts/verify-stack.sh .env.example
+      - name: Install pinned gitleaks CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          version='8.30.1'
+          archive="$RUNNER_TEMP/gitleaks_${version}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz" \
+            --output "$archive"
+          expected='551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+          actual="$(sha256sum "$archive" | cut -d' ' -f1)"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::gitleaks checksum mismatch: expected $expected, got $actual"
+            exit 1
+          fi
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          install -m 0755 "$RUNNER_TEMP/gitleaks" /usr/local/bin/gitleaks
+      - name: Scan full history for secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          gitleaks git \
+            --config .gitleaks.toml \
+            --log-opts="--all" \
+            --redact \
+            --no-banner \
+            --exit-code 1
 
-  gitleaks:
-    name: Secret Scan
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
-          GITLEAKS_CONFIG: .gitleaks.toml
-
+      - name: Basic security
+        run: |
+          # Check for common secret patterns.
+          # Exclude shell variable references (${VAR:-}), placeholders (changeme_*),
+          # and test fixtures — gitleaks above is the authoritative scanner.
+          if grep -r -i -E '(api[_-]?key|secret[_-]?key|password|token)[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9_/+=-]{24,}' \
+            --exclude-dir=.git --exclude-dir=tests --exclude="*.yml" --exclude="*.yaml" --exclude="*.md" --exclude=".env.example" .; then
+            echo "::error::possible hardcoded secret detected"
+            exit 1
+          fi
