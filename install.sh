@@ -6,6 +6,7 @@ INSTALL_DIR="${MW_STACK_DIR:-/opt/mw-stack}"
 PROFILE="${MW_PROFILE:-}"
 SKIP_START="${MW_SKIP_START:-0}"
 WITH_TIER2_BACKUP=0
+WITHOUT_AI=0
 MESH_NAME="${MW_MESH_NETWORK_NAME:-mw-mesh}"
 MESH_SECRET="${MW_MESH_NETWORK_SECRET:-}"
 
@@ -23,6 +24,7 @@ declare -A SRC_REPO=(
   ["mw-lab"]="mw-lab"
   ["mw-mission"]="mw-mission"
   ["mw-cp"]="mw-cp"
+  ["mw-ai"]="mw-ai"
   ["mw-dock"]="mw-dock"
   ["mw-design"]="mw-design"
   ["mw-xv"]="mw-board"
@@ -59,6 +61,7 @@ Options:
   --profile <name>   Fleet profile (paas-minimal, lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full)
   --dir <path>       Installation directory (default: /opt/mw-stack)
   --no-start         Install and configure without starting containers
+  --without-ai       Exclude MW AI service from installation
   --with-tier2-backup Enable opt-in cloudflared Tier-2 backup
   -h, --help         Show this help message
 EOF
@@ -76,6 +79,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-start)
       SKIP_START=1
+      shift
+      ;;
+    --without-ai)
+      WITHOUT_AI=1
       shift
       ;;
     --with-tier2-backup)
@@ -384,8 +391,25 @@ bootstrap_profile_images() {
   done
 }
 
+ensure_rid_signing_key() {
+  # mw-rid requires a persistent RSA key at MW_RID_SIGNING_KEY_PATH.
+  # The compose file mounts /data/rid-signing-key.pem from the mw_rid_data volume.
+  # If the key doesn't exist in the volume, generate a new one.
+  echo "[mw-stack] Ensuring mw-rid signing key exists..."
+  if ! $SUDO docker run --rm -v mw-stack_mw_rid_data:/data alpine ls /data/rid-signing-key.pem >/dev/null 2>&1; then
+    echo "[mw-stack] Generating RSA signing key for mw-rid..."
+    local key_pem
+    key_pem="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out - 2>/dev/null)"
+    printf '%s\n' "$key_pem" | $SUDO docker run -i --rm -v mw-stack_mw_rid_data:/data alpine sh -c 'cat > /data/rid-signing-key.pem'
+    $SUDO docker run --rm -v mw-stack_mw_rid_data:/data alpine chmod 600 /data/rid-signing-key.pem
+  else
+    echo "[mw-stack] mw-rid signing key already present in volume."
+  fi
+}
+
 start_stack() {
   echo "[mw-stack] Bootstrapping images for profile '${PROFILE}'..."
+  ensure_rid_signing_key
   bootstrap_profile_images
   echo "[mw-stack] Pulling images for profile '${PROFILE}'..."
   # Force local registry for pull
@@ -393,7 +417,12 @@ start_stack() {
   $SUDO sed -i 's|^MW_IMAGE_REGISTRY=.*|MW_IMAGE_REGISTRY=localhost:5000|' "$env_file"
   $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" pull
   echo "[mw-stack] Starting MoonWitness fleet (profile: ${PROFILE})..."
-  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" up -d --remove-orphans
+  if [[ "$WITHOUT_AI" -eq 1 ]]; then
+    echo "[mw-stack] --without-ai: excluding MW AI service."
+    $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" up -d --remove-orphans --scale mw-ai=0
+  else
+    $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" up -d --remove-orphans
+  fi
 }
 
 # Mint the single-use setup token and print the onboarding URL, so the
