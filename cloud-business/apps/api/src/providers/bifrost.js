@@ -103,6 +103,18 @@ export function createBifrostAdapter({
     }
   }
 
+  async function setCustomerBudget(customerId, budgetUsd) {
+    await request("/api/governance/customers/" + encodeURIComponent(customerId), {
+      method: "PUT", body: { budget: { max_limit: Number(budgetUsd), reset_duration: "1M" } }
+    });
+  }
+
+  async function setVirtualKeyBudget(virtualKeyId, budgetUsd) {
+    await request("/api/governance/virtual-keys/" + encodeURIComponent(virtualKeyId), {
+      method: "PUT", body: { budgets: [{ max_limit: Number(budgetUsd), reset_duration: "1M" }] }
+    });
+  }
+
   async function ensureCustomer(organizationId, budgetUsd = budget) {
     const name = "cloud-business-" + organizationId.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80);
     const existing = records(await request("/api/governance/customers"), "customers")
@@ -110,9 +122,7 @@ export function createBifrostAdapter({
     if (existing) {
       const id = identifier(existing, "customer_id");
       if (id) {
-        await request("/api/governance/customers/" + encodeURIComponent(id), {
-          method: "PUT", body: { budget: { max_limit: Number(budgetUsd), reset_duration: "1M" } }
-        });
+        await setCustomerBudget(id, budgetUsd);
         return id;
       }
     }
@@ -199,5 +209,5 @@ export function createBifrostAdapter({
     return request("/api/logs?" + params.toString());
   }
 
-  return { ensureInferenceAuth, ensureCustomer, createVirtualKey, listUsageLogs };
+  return { ensureInferenceAuth, ensureCustomer, createVirtualKey, listUsageLogs, setCustomerBudget, setVirtualKeyBudget };
 }
