@@ -2,7 +2,7 @@
 
 ## Handover status
 
-The code and CI work for the Compose-based Cloud Business bootstrap is ready for an operator-controlled staging installation. It is not a production launch approval. The feature branch and draft PR are intentionally not merged or deployed.
+The code and CI work for the Compose-based Cloud Business bootstrap is prepared for an operator-controlled staging installation. It is not a production launch approval. The feature branch and draft PR are intentionally not merged or deployed.
 
 - Repository: https://github.com/A-L-L-A-H/mw-stack
 - Branch: `cloud-business/bootstrap`
@@ -17,9 +17,9 @@ The code and CI work for the Compose-based Cloud Business bootstrap is ready for
 - PostgreSQL tenant isolation using FORCE RLS, with separate API and worker database roles.
 - Tenant resource/job/audit/usage/quota data and a durable provisioning queue.
 - Coolify application create/start/stop/restart adapter and provider reconciliation.
-- Bifrost customer and virtual-key provisioning, provider/model allowlists, budgets, and encrypted credentials.
-- AI usage aggregation from Prometheus for cost, tokens, and upstream request counts.
-- Optional public AI ingress restricted to Bifrost `/v1/*`.
+- OmniRoute AI router integration: per-resource inference keys, model allowlists, rate limits, monthly USD budgets, encrypted credentials, and management API access kept private.
+- AI usage aggregation from OmniRoute per-key analytics.
+- Optional public AI ingress restricted to OmniRoute `/v1/*`.
 - Compose deployment, installer, doctor, backup, quota, and provider-binding scripts.
 
 ## Deliberately not included
@@ -27,6 +27,7 @@ The code and CI work for the Compose-based Cloud Business bootstrap is ready for
 - No VPS deployment, DNS changes, external provider setup, or live service smoke test has been performed.
 - No automatic customer organization creation/invitations.
 - No private Git repository credentials, build secrets, custom domains, safe resource deletion, or application-provider alternatives.
+- No automatic upstream provider connection creation inside OmniRoute; operators add provider credentials in the private OmniRoute dashboard.
 - No non-AI compute/storage usage billing, subscription plans, invoices, payment gateway, or payment suspension.
 - No managed database/Valkey tenant provisioning, Garage tenant bucket/key provisioning, WAF/CDN, multi-node scheduling, HA, or automated disaster recovery.
 
@@ -46,7 +47,7 @@ cd mw-stack/cloud-business
 sudo bash install.sh
 ```
 
-The installer generates local secrets and starts the baseline Compose services. Keep these flags false in `.env`:
+The installer generates local secrets and starts the baseline Compose services, including OmniRoute. Keep these flags false in `.env`:
 
 ```dotenv
 PROVISIONING_ENABLED=false
@@ -89,21 +90,26 @@ bash scripts/bind-tenant-provider.sh <organization-id> <project-uuid> <server-uu
 5. Test create, duplicate idempotency key, retry, worker restart/recovery, start, stop, restart, and provider reconciliation with a disposable application.
 6. Only then set `PROVISIONING_ENABLED=true` and restart the worker.
 
-## Stage 6 — enable Bifrost AI (optional)
+## Stage 6 — configure OmniRoute and enable tenant AI (optional)
 
-1. Configure Bifrost admin credentials and provider API keys in its private admin interface.
-2. Set `BIFROST_DEFAULT_PROVIDER_CONFIGS_JSON` to explicit provider entries with allowed model names and provider key IDs. Leave empty/deny-all until configured; do not use allow-all.
-3. Set `BIFROST_READ_VIRTUAL_KEY` if the model catalog endpoint requires a read-only virtual key.
-4. Confirm `BIFROST_ENCRYPTION_KEY` and `BIFROST_KEY_ENCRYPTION_KEY` are securely backed up with the database.
-5. Create a test organization and verify its virtual key cannot access models outside the configured allowlist and respects request, token, and monthly budget limits.
-6. Verify Prometheus usage import, duplicate protection, late-sample correction, and the displayed tenant usage totals.
-7. Only after these tests set `AI_PROVISIONING_ENABLED=true`.
+1. Open OmniRoute at `http://127.0.0.1:20129` through SSH port forwarding. Complete setup using the generated `OMNIROUTE_INITIAL_PASSWORD`.
+2. Add upstream provider connections and credentials in the OmniRoute dashboard. Confirm that the intended model IDs appear in the model catalog.
+3. Create an OmniRoute Access Token with `admin` scope under Settings → Access Tokens. Set its value as `OMNIROUTE_MANAGEMENT_TOKEN` in the protected `.env`. Never pass this token to the browser or customer.
+4. Set `OMNIROUTE_ALLOWED_MODELS_JSON` to a non-empty JSON array of exact model IDs, for example:
+
+```dotenv
+OMNIROUTE_ALLOWED_MODELS_JSON='["openai/gpt-4.1-mini","anthropic/claude-sonnet-4-5"]'
+```
+
+5. Keep OmniRoute `REQUIRE_API_KEY=true`. The worker checks that anonymous inference is rejected before it accepts AI provisioning jobs.
+6. Test AI key create, model restriction, request rate limit, monthly USD budget, usage analytics, retry after worker interruption, and revocation with a disposable organization.
+7. Only after those tests set `AI_PROVISIONING_ENABLED=true` and restart the worker.
 
 ## Stage 7 — expose inference only after key enforcement
 
-1. Point `AI_DOMAIN` to the VPS and set `AI_PUBLIC_BASE_URL` to the HTTPS URL.
-2. Confirm the Traefik router exposes only `/v1/*`; Bifrost `/api/*`, dashboard, and admin routes must remain private.
-3. Verify unauthenticated inference is rejected and a valid tenant virtual key works.
+1. Point `AI_DOMAIN` to the VPS and set `AI_PUBLIC_BASE_URL` to the HTTPS origin.
+2. Confirm the Traefik router exposes only `/v1/*`; OmniRoute dashboard and `/api/*` management routes must remain private.
+3. Verify unauthenticated inference is rejected and a valid tenant inference key works.
 4. Only then set `AI_PUBLIC_ENABLED=true`.
 
 ## Operations and recovery
@@ -113,8 +119,8 @@ bash scripts/bind-tenant-provider.sh <organization-id> <project-uuid> <server-uu
 - Tenant provider binding: `bash scripts/bind-tenant-provider.sh <org> <project> <server> <environment>`
 - Tenant quota: `bash scripts/set-tenant-quota.sh <org> <max-apps> <max-ai-gateways> <monthly-ai-budget-usd>`
 - Store backups encrypted off-host and test a full restore on a separate host before production.
-- Do not rotate Bifrost encryption keys without a tested re-encryption procedure.
-- Keep Logto Admin, Bifrost Admin, Grafana, Forgejo, Prometheus, Loki, and provider management interfaces private.
+- Do not rotate `OMNIROUTE_KEY_ENCRYPTION_KEY` without a tested re-encryption procedure.
+- Keep Logto Admin, OmniRoute dashboard and management API, Grafana, Forgejo, Prometheus, Loki, and provider management interfaces private.
 
 ## Final handover checklist
 
@@ -124,9 +130,9 @@ bash scripts/bind-tenant-provider.sh <organization-id> <project-uuid> <server-uu
 - [ ] Logto OIDC, SMTP, API resource, and roles are verified.
 - [ ] Two-tenant isolation tests pass on the running stack.
 - [ ] Each Coolify organization binding and token scope is verified.
-- [ ] Bifrost provider/model allowlists, budgets, and virtual-key enforcement are verified.
+- [ ] OmniRoute provider connections, model allowlist, budgets, and inference-key enforcement are verified.
 - [ ] Public AI inference route is tested with both invalid and valid keys.
 - [ ] External security review and load test are complete.
 - [ ] Only after all relevant gates pass: merge PR and enable the approved provisioning flags.
 
-**Handover decision:** code/CI work can be handed to the operator for controlled staging setup. Production launch remains blocked on the host, DNS, SMTP, Logto, Coolify, Bifrost, tenant isolation smoke tests, and restore/security gates above.
+**Handover decision:** code/CI work can be handed to the operator for controlled staging setup. Production launch remains blocked on the host, DNS, SMTP, Logto, Coolify, OmniRoute provider configuration, tenant isolation smoke tests, and restore/security gates above.
