@@ -109,7 +109,7 @@ The optional public AI route exposes only Bifrost `/v1/*`; it is disabled by def
 
 This is a single-node Compose control plane, not yet a generally available managed cloud, global CDN, multi-region platform, or HA cluster. Self-service tenant creation, private Git credentials, build secrets, custom domains, resource deletion, non-AI usage metering, subscription billing, payment processing, and multi-node scheduling are not implemented.
 
-Before public production exposure, configure DNS, TLS routing, Logto email connector and OIDC client, provider credentials and tenant bindings, firewall rules, off-host backups, alerting, pinned image digests, rate limits/bot protection, and tested restores. See [production-readiness.md](docs/production-readiness.md).
+Before public production exposure, configure DNS, TLS routing, Logto email connector and OIDC client, provider credentials and tenant bindings, firewall rules, off-host backups, alerting, pinned image digests, rate limits/bot protection, and tested restores. See [production-readiness.md](docs/production-readiness.md) and the [operator handover checklist](docs/operator-handover.md).
 
 ## Licensing
 
