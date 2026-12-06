@@ -1,7 +1,7 @@
 import pg from "pg";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createCoolifyAdapter } from "./providers/coolify.js";
-import { createBifrostAdapter } from "./providers/bifrost.js";
+import { createOmniRouteAdapter } from "./providers/omniroute.js";
 import { encryptSecret } from "./secrets.js";
 
 function permanentError(code) {
@@ -11,7 +11,7 @@ function permanentError(code) {
   return error;
 }
 
-export async function processNextJob({ pool, adapter, bifrostAdapter, secretKey, maxAttempts = 5 }) {
+export async function processNextJob({ pool, adapter, omniRouteAdapter, secretKey, maxAttempts = 5 }) {
   const client = await pool.connect();
   let job;
   try {
@@ -54,28 +54,16 @@ export async function processNextJob({ pool, adapter, bifrostAdapter, secretKey,
       externalId = created.externalId;
       nextStatus = "provisioning";
     } else if (job.operation === "create" && context.kind === "ai_gateway") {
-      if (!bifrostAdapter) throw permanentError("tenant_bifrost_provider_not_ready");
-      if (!secretKey) throw permanentError("bifrost_key_encryption_not_configured");
-      const bindingResult = await pool.query(
-        "SELECT bifrost_customer_id FROM tenant_ai_bindings WHERE organization_id = $1",
-        [job.organization_id]
-      );
-      let customerId = bindingResult.rows[0]?.bifrost_customer_id;
-      if (!customerId) {
-        const budgetUsd = Number(context.max_monthly_ai_usd || process.env.DEFAULT_AI_MONTHLY_BUDGET_USD || 5);
-        customerId = await bifrostAdapter.ensureCustomer(job.organization_id, budgetUsd);
-        await pool.query(
-          "INSERT INTO tenant_ai_bindings (organization_id, bifrost_customer_id) VALUES ($1, $2) ON CONFLICT (organization_id) DO UPDATE SET bifrost_customer_id = EXCLUDED.bifrost_customer_id, updated_at = now()",
-          [job.organization_id, customerId]
-        );
-      }
-      const created = await bifrostAdapter.createVirtualKey({
+      if (!omniRouteAdapter) throw permanentError("tenant_omniroute_provider_not_ready");
+      if (!secretKey) throw permanentError("omniroute_key_encryption_not_configured");
+      const budgetUsd = Number(context.max_monthly_ai_usd || process.env.DEFAULT_AI_MONTHLY_BUDGET_USD || 5);
+      const created = await omniRouteAdapter.createVirtualKey({
         organizationId: job.organization_id,
         resourceId: job.resource_id,
-        customerId,
+        budgetUsd,
         name: job.payload.name || context.name
       });
-      provider = "bifrost";
+      provider = "omniroute";
       externalId = created.externalId;
       nextStatus = "ready";
       providerStatus = "active";
@@ -83,7 +71,8 @@ export async function processNextJob({ pool, adapter, bifrostAdapter, secretKey,
         credential: {
           ...encryptSecret(created.key, secretKey),
           keyPrefix: created.key.slice(0, 10)
-        }
+        },
+        allowedModels: created.allowedModels
       });
     } else if (["start", "stop", "restart"].includes(job.operation)) {
       if (!adapter || context.resource_provider !== "coolify" || !externalId) {
@@ -163,130 +152,72 @@ export async function reconcileProviderResources({ pool, adapter, limit = 50 }) 
   return changed;
 }
 
-export async function reconcileBifrostBudgets({ pool, adapter, defaultBudget = 5 }) {
+export async function reconcileOmniRouteBudgets({ pool, adapter, defaultBudget = 5 }) {
   if (!adapter) return 0;
-  const customers = await pool.query(
-    "SELECT b.organization_id, b.bifrost_customer_id, COALESCE(q.max_monthly_ai_usd, $1)::numeric AS budget_usd FROM tenant_ai_bindings b LEFT JOIN tenant_quotas q ON q.organization_id = b.organization_id",
+  const keys = await pool.query(
+    "SELECT r.external_id, COALESCE(q.max_monthly_ai_usd, $1)::numeric AS budget_usd FROM tenant_resources r LEFT JOIN tenant_quotas q ON q.organization_id = r.organization_id WHERE r.provider = 'omniroute' AND r.external_id IS NOT NULL",
     [defaultBudget]
   );
   let updated = 0;
-  for (const customer of customers.rows) {
-    try {
-      await adapter.setCustomerBudget(customer.bifrost_customer_id, Number(customer.budget_usd));
-      updated += 1;
-    } catch (error) {
-      console.warn("[cloud-worker] Bifrost customer budget sync deferred", error?.code || "budget_sync_failed");
-    }
-  }
-  const keys = await pool.query(
-    "SELECT r.external_id, COALESCE(q.max_monthly_ai_usd, $1)::numeric AS budget_usd FROM tenant_resources r LEFT JOIN tenant_quotas q ON q.organization_id = r.organization_id WHERE r.provider = 'bifrost' AND r.external_id IS NOT NULL",
-    [defaultBudget]
-  );
   for (const key of keys.rows) {
     try {
-      await adapter.setVirtualKeyBudget(key.external_id, Number(key.budget_usd));
+      await adapter.setKeyBudget(key.external_id, Number(key.budget_usd));
       updated += 1;
     } catch (error) {
-      console.warn("[cloud-worker] Bifrost virtual key budget sync deferred", error?.code || "budget_sync_failed");
+      console.warn("[cloud-worker] OmniRoute key budget sync deferred", error?.code || "budget_sync_failed");
     }
   }
   return updated;
 }
 
-export async function reconcileBifrostUsage({ pool, prometheusBaseUrl, fetchImpl = fetch, now = Date.now() }) {
-  if (!prometheusBaseUrl) return 0;
-  const windowSeconds = 300;
-  const endSeconds = Math.floor(now / (windowSeconds * 1000)) * windowSeconds - windowSeconds;
-  const cursorResult = await pool.query("SELECT last_window_end FROM tenant_usage_sync_state WHERE source = 'bifrost_prometheus'");
-  const lastWindowEnd = cursorResult.rows[0]?.last_window_end ? Math.floor(new Date(cursorResult.rows[0].last_window_end).getTime() / 1000) : null;
-  const startSeconds = lastWindowEnd
-    ? Math.max(lastWindowEnd - windowSeconds, endSeconds - 14 * 24 * 60 * 60)
-    : endSeconds - 24 * 60 * 60;
-  const queries = {
-    cost: "sum by (customer_id, virtual_key_id) (increase(bifrost_cost_total[5m]))",
-    inputTokens: "sum by (customer_id, virtual_key_id) (increase(bifrost_input_tokens_total[5m]))",
-    outputTokens: "sum by (customer_id, virtual_key_id) (increase(bifrost_output_tokens_total[5m]))",
-    upstreamRequests: "sum by (customer_id, virtual_key_id) (increase(bifrost_upstream_requests_total[5m]))"
-  };
-  const results = await Promise.all(Object.entries(queries).map(async ([metric, query]) => {
-    const params = new URLSearchParams({
-      query,
-      start: String(startSeconds),
-      end: String(endSeconds),
-      step: String(windowSeconds)
-    });
-    const response = await fetchImpl(prometheusBaseUrl.replace(/\/$/, "") + "/api/v1/query_range?" + params, { signal: AbortSignal.timeout(15000) });
-    if (!response.ok) {
-      const error = new Error("Prometheus usage query failed");
-      error.code = "prometheus_http_" + response.status;
-      error.retryable = true;
-      throw error;
-    }
-    const payload = await response.json();
-    if (payload?.status !== "success" || !Array.isArray(payload?.data?.result)) {
-      const error = new Error("Prometheus returned an invalid usage response");
-      error.code = "prometheus_invalid_usage_response";
-      error.retryable = true;
-      throw error;
-    }
-    return [metric, payload.data.result];
-  }));
-
-  const windows = new Map();
-  for (const [metricName, seriesList] of results) {
-    for (const series of seriesList) {
-      const customerId = series.metric?.customer_id;
-      const virtualKeyId = series.metric?.virtual_key_id;
-      if (!customerId || !virtualKeyId || !Array.isArray(series.values)) continue;
-      for (const [timestamp, rawValue] of series.values) {
-        const value = Number(rawValue);
-        if (!Number.isFinite(value) || value <= 0) continue;
-        const key = customerId + ":" + virtualKeyId + ":" + Number(timestamp);
-        const window = windows.get(key) || {
-          customerId, virtualKeyId, timestamp: Number(timestamp),
-          cost: 0, inputTokens: 0, outputTokens: 0, upstreamRequests: 0
-        };
-        window[metricName] += value;
-        windows.set(key, window);
-      }
-    }
-  }
-
+export async function reconcileOmniRouteUsage({ pool, adapter, now = Date.now() }) {
+  if (!adapter) return 0;
+  const date = new Date(now);
+  const monthStart = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+  const monthStartIso = monthStart.toISOString();
+  const monthKey = monthStartIso.slice(0, 7);
   const resources = await pool.query(
-    "SELECT id, organization_id, external_id FROM tenant_resources WHERE provider = 'bifrost' AND external_id IS NOT NULL"
+    "SELECT id, organization_id, external_id FROM tenant_resources WHERE provider = 'omniroute' AND external_id IS NOT NULL AND kind = 'ai_gateway'"
   );
-  const resourceByKey = new Map(resources.rows.map((row) => [row.external_id, row]));
-  let inserted = 0;
-  for (const window of windows.values()) {
-    const resource = resourceByKey.get(window.virtualKeyId);
-    if (!resource) continue;
-    const totalTokens = Math.round(window.inputTokens + window.outputTokens);
-    const upstreamRequests = Math.round(window.upstreamRequests);
-    const eventId = window.customerId + ":" + window.virtualKeyId + ":" + window.timestamp;
-    const metadata = {
-      customerId: window.customerId,
-      virtualKeyId: window.virtualKeyId,
-      upstreamRequests,
-      inputTokens: Math.round(window.inputTokens),
-      outputTokens: Math.round(window.outputTokens),
-      totalTokens
-    };
-    const result = await pool.query(
-      "INSERT INTO tenant_usage_events (organization_id, resource_id, source, source_event_id, metric, quantity, unit, amount_usd, occurred_at, metadata) VALUES ($1, $2, 'bifrost_prometheus', $3, 'ai_usage_window', $4, 'upstream_request', $5, to_timestamp($6), $7::jsonb) ON CONFLICT (source, source_event_id) DO UPDATE SET quantity = EXCLUDED.quantity, amount_usd = EXCLUDED.amount_usd, metadata = EXCLUDED.metadata",
-      [resource.organization_id, resource.id, eventId, upstreamRequests, window.cost, window.timestamp, JSON.stringify(metadata)]
-    );
-    inserted += result.rowCount || 0;
+  let synced = 0;
+  for (const resource of resources.rows) {
+    try {
+      const usage = await adapter.getUsage(resource.external_id, monthStartIso);
+      if (![usage.requests, usage.inputTokens, usage.outputTokens, usage.totalTokens, usage.costUsd].every(Number.isFinite)) {
+        throw permanentError("omniroute_invalid_usage_values");
+      }
+      const eventId = resource.external_id + ":" + monthKey;
+      const metadata = {
+        apiKeyId: resource.external_id,
+        upstreamRequests: usage.requests,
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+        totalTokens: usage.totalTokens,
+        firstRequest: usage.firstRequest,
+        lastRequest: usage.lastRequest,
+        periodStart: monthStartIso
+      };
+      await pool.query(
+        "INSERT INTO tenant_usage_events (organization_id, resource_id, source, source_event_id, metric, quantity, unit, amount_usd, occurred_at, metadata) VALUES ($1, $2, 'omniroute_api', $3, 'ai_monthly_usage', $4, 'request', $5, now(), $6::jsonb) ON CONFLICT (source, source_event_id) DO UPDATE SET quantity = EXCLUDED.quantity, amount_usd = EXCLUDED.amount_usd, occurred_at = EXCLUDED.occurred_at, metadata = EXCLUDED.metadata",
+        [resource.organization_id, resource.id, eventId, usage.requests, usage.costUsd, JSON.stringify(metadata)]
+      );
+      synced += 1;
+    } catch (error) {
+      console.warn("[cloud-worker] OmniRoute usage sync deferred", error?.code || "usage_sync_failed");
+    }
   }
-  await pool.query("INSERT INTO tenant_usage_sync_state (source, last_window_end) VALUES ('bifrost_prometheus', to_timestamp($1)) ON CONFLICT (source) DO UPDATE SET last_window_end = EXCLUDED.last_window_end, updated_at = now()", [endSeconds]);
-  return inserted;
+  await pool.query(
+    "INSERT INTO tenant_usage_sync_state (source, last_window_end) VALUES ('omniroute_api', now()) ON CONFLICT (source) DO UPDATE SET last_window_end = EXCLUDED.last_window_end, updated_at = now()"
+  );
+  return synced;
 }
 
 async function main() {
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4, idleTimeoutMillis: 30000 });
   const hasCoolify = Boolean(process.env.COOLIFY_BASE_URL && process.env.COOLIFY_WRITE_API_TOKEN);
-  const hasBifrost = process.env.AI_PROVISIONING_ENABLED === "true";
+  const hasOmniRoute = process.env.AI_PROVISIONING_ENABLED === "true";
   let adapter = null;
-  let bifrostAdapter = null;
+  let omniRouteAdapter = null;
   let secretKey = null;
   if (hasCoolify) {
     adapter = createCoolifyAdapter({
@@ -294,21 +225,19 @@ async function main() {
       token: process.env.COOLIFY_WRITE_API_TOKEN
     });
   }
-  if (hasBifrost) {
-    secretKey = process.env.BIFROST_KEY_ENCRYPTION_KEY;
-    bifrostAdapter = createBifrostAdapter({
-      baseUrl: process.env.BIFROST_BASE_URL,
-      username: process.env.BIFROST_ADMIN_USERNAME,
-      password: process.env.BIFROST_ADMIN_PASSWORD,
-      providerConfigs: process.env.BIFROST_DEFAULT_PROVIDER_CONFIGS_JSON,
+  if (hasOmniRoute) {
+    secretKey = process.env.OMNIROUTE_KEY_ENCRYPTION_KEY;
+    omniRouteAdapter = createOmniRouteAdapter({
+      baseUrl: process.env.OMNIROUTE_BASE_URL || "http://omniroute:20128",
+      managementToken: process.env.OMNIROUTE_MANAGEMENT_TOKEN,
+      allowedModels: process.env.OMNIROUTE_ALLOWED_MODELS_JSON,
       monthlyBudget: process.env.DEFAULT_AI_MONTHLY_BUDGET_USD,
-      requestLimit: process.env.BIFROST_DEFAULT_REQUEST_LIMIT,
-      tokenLimit: process.env.BIFROST_DEFAULT_TOKEN_LIMIT
+      requestLimit: process.env.OMNIROUTE_DEFAULT_REQUEST_LIMIT
     });
-    if (!secretKey) throw new Error("BIFROST_KEY_ENCRYPTION_KEY is required for AI provisioning");
-    await bifrostAdapter.ensureInferenceAuth();
+    if (!secretKey) throw new Error("OMNIROUTE_KEY_ENCRYPTION_KEY is required for AI provisioning");
+    await omniRouteAdapter.ensureInferenceAuth();
   }
-  if (!adapter && !bifrostAdapter) throw new Error("Enable application or AI provisioning and configure its provider credentials");
+  if (!adapter && !omniRouteAdapter) throw new Error("Enable application or AI provisioning and configure its provider credentials");
 
   const pollMs = Math.max(500, Number(process.env.WORKER_POLL_MS || 1500));
   const maxAttempts = Math.max(1, Number(process.env.WORKER_MAX_ATTEMPTS || 5));
@@ -322,23 +251,23 @@ async function main() {
   try {
     while (!stopping) {
       try {
-        if (bifrostAdapter && Date.now() >= nextBudgetSyncAt) {
+        if (omniRouteAdapter && Date.now() >= nextBudgetSyncAt) {
           try {
-            await reconcileBifrostBudgets({ pool, adapter: bifrostAdapter, defaultBudget: process.env.DEFAULT_AI_MONTHLY_BUDGET_USD || 5 });
+            await reconcileOmniRouteBudgets({ pool, adapter: omniRouteAdapter, defaultBudget: process.env.DEFAULT_AI_MONTHLY_BUDGET_USD || 5 });
           } catch (budgetError) {
-            console.warn("[cloud-worker] Bifrost budget sync deferred", budgetError?.code || "budget_sync_failed");
+            console.warn("[cloud-worker] OmniRoute budget sync deferred", budgetError?.code || "budget_sync_failed");
           }
           nextBudgetSyncAt = Date.now() + 300000;
         }
-        if (bifrostAdapter && Date.now() >= nextUsageSyncAt) {
+        if (omniRouteAdapter && Date.now() >= nextUsageSyncAt) {
           try {
-            await reconcileBifrostUsage({ pool, prometheusBaseUrl: process.env.PROMETHEUS_BASE_URL || "http://prometheus:9090" });
+            await reconcileOmniRouteUsage({ pool, adapter: omniRouteAdapter });
           } catch (usageError) {
-            console.warn("[cloud-worker] Bifrost usage sync deferred", usageError?.code || "usage_sync_failed");
+            console.warn("[cloud-worker] OmniRoute usage sync deferred", usageError?.code || "usage_sync_failed");
           }
           nextUsageSyncAt = Date.now() + 60000;
         }
-        const processed = await processNextJob({ pool, adapter, bifrostAdapter, secretKey, maxAttempts });
+        const processed = await processNextJob({ pool, adapter, omniRouteAdapter, secretKey, maxAttempts });
         if (!processed) {
           if (Date.now() >= nextReconcileAt) {
             await reconcileProviderResources({ pool, adapter });
