@@ -135,6 +135,9 @@ test("PostgreSQL RLS isolates tenant data and grants cross-tenant access only to
     worker = new pg.Pool({ connectionString: workerUrl.toString(), max: 1 });
     const workerRows = await worker.query("SELECT DISTINCT organization_id FROM tenant_resources ORDER BY organization_id");
     assert.deepEqual(workerRows.rows.map((row) => row.organization_id).sort(), [alpha, beta].sort());
+    await worker.query("UPDATE tenant_usage_events SET amount_usd = 0.5 WHERE source_event_id = 'usage-alpha'");
+    const reconciledUsage = await worker.query("SELECT amount_usd FROM tenant_usage_events WHERE source_event_id = 'usage-alpha'");
+    assert.equal(Number(reconciledUsage.rows[0].amount_usd), 0.5);
     await worker.query("INSERT INTO tenant_usage_sync_state (source, last_window_end) VALUES ('bifrost_prometheus', now()) ON CONFLICT (source) DO UPDATE SET last_window_end = EXCLUDED.last_window_end");
     const syncState = await worker.query("SELECT source FROM tenant_usage_sync_state");
     assert.deepEqual(syncState.rows.map((row) => row.source), ["bifrost_prometheus"]);
