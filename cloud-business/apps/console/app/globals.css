@@ -92,3 +92,6 @@ footer { border-top: 1px solid var(--line); padding-top: 20px; display: flex; ju
 .tenant-quota-strip span { display: grid; gap: 4px; color: var(--muted); font: 8px "DM Mono", monospace; letter-spacing: .08em; }
 .tenant-quota-strip strong { color: var(--text); font-size: 12px; letter-spacing: 0; }
 @media (max-width: 600px) { .tenant-quota-strip { grid-template-columns: 1fr; } }
+
+
+.tenant-usage-detail { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; color: var(--muted); font: 9px "DM Mono", monospace; }
