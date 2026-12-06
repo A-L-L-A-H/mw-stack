@@ -271,8 +271,16 @@ services:
       MW_AI_RUNTIME_TOKEN: "${MW_AI_RUNTIME_TOKEN:?MW_AI_RUNTIME_TOKEN is required}"
       # Provider credentials. A provider whose key is empty is skipped at
       # startup, so a partial configuration degrades one provider only. These
-      # names must match the catalog's `keys` map: a provider listed here but
-      # absent from the catalog is never handed to Bifrost.
+      # names must match the catalog's `keys` map exactly: a provider listed
+      # here but absent from the catalog is never handed to Bifrost, and a key
+      # in the catalog with no env var here can never be configured.
+      #
+      # Credentials for all 34 token-based Bifrost adapters are declared here.
+      # A provider activates only when it also has a deployment in catalog.json
+      # (the shipped catalog deploys gemini, groq and openrouter); adding one is
+      # config-only. The other 7 adapters (azure, bedrock, bedrock_mantle,
+      # sagemaker, vertex, cloudflare, databricks) need per-key config the
+      # catalog cannot express yet; see mw-ai/vendors/bifrost/VENDOR.md.
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       GROQ_API_KEY: "${GROQ_API_KEY:-}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
@@ -289,6 +297,24 @@ services:
       HUGGINGFACE_API_KEY: "${HUGGINGFACE_API_KEY:-}"
       OLLAMA_API_KEY: "${OLLAMA_API_KEY:-}"
       VLLM_API_KEY: "${VLLM_API_KEY:-}"
+      BASETEN_API_KEY: "${BASETEN_API_KEY:-}"
+      BYTEPLUS_API_KEY: "${BYTEPLUS_API_KEY:-}"
+      ELEVENLABS_API_KEY: "${ELEVENLABS_API_KEY:-}"
+      GITHUB_COPILOT_TOKEN: "${GITHUB_COPILOT_TOKEN:-}"
+      KIMCHI_API_KEY: "${KIMCHI_API_KEY:-}"
+      MACHGEN_API_KEY: "${MACHGEN_API_KEY:-}"
+      MINIMAX_API_KEY: "${MINIMAX_API_KEY:-}"
+      OPENCODE_GO_API_KEY: "${OPENCODE_GO_API_KEY:-}"
+      OPENCODE_ZEN_API_KEY: "${OPENCODE_ZEN_API_KEY:-}"
+      PARASAIL_API_KEY: "${PARASAIL_API_KEY:-}"
+      REPLICATE_API_KEY: "${REPLICATE_API_KEY:-}"
+      RUNWAY_API_KEY: "${RUNWAY_API_KEY:-}"
+      RUNWARE_API_KEY: "${RUNWARE_API_KEY:-}"
+      SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
+      SGL_API_KEY: "${SGL_API_KEY:-}"
+      SONIOX_API_KEY: "${SONIOX_API_KEY:-}"
+      TYPESAFE_API_KEY: "${TYPESAFE_API_KEY:-}"
+      WAFER_API_KEY: "${WAFER_API_KEY:-}"
     volumes:
       - ./catalog.json:/etc/mw-ai/catalog.json:ro
     depends_on:

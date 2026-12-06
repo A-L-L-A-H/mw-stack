@@ -132,6 +132,29 @@ else
   pass "no LiteLLM master key remains"
 fi
 
+# --- provider credentials stay in sync -------------------------------------
+# The catalog names the env var for each provider; compose must pass exactly
+# that set into the runtime. A mismatch is silent in production: the adapter
+# either never sees a key it was given, or never gets one it expects.
+catalog_envs="$(sed -n '/"keys"[[:space:]]*:/,/}/p' catalog.json \
+  | grep -oE '"[A-Z][A-Z0-9_]*"' | tr -d '"' | sort -u)"
+runtime_envs="$(awk '/^  mw-ai-runtime:/ {f=1; next} /^  [a-z0-9-]+:$/ {f=0} \
+  f && /^[[:space:]]+[A-Z][A-Z0-9_]+:/ {sub(/:.*/, ""); sub(/^[[:space:]]+/, ""); print}' <<< "$resolved" \
+  | grep -v '^MW_AI_RUNTIME_TOKEN$' | sort -u)"
+
+not_passed="$(comm -23 <(printf '%s\n' "$catalog_envs") <(printf '%s\n' "$runtime_envs"))"
+not_declared="$(comm -13 <(printf '%s\n' "$catalog_envs") <(printf '%s\n' "$runtime_envs"))"
+if [[ -z "$not_passed" && -n "$catalog_envs" ]]; then
+  pass "every catalog credential is passed to the runtime ($(wc -l <<< "$catalog_envs") providers)"
+else
+  fail "catalog credentials missing from the runtime env: ${not_passed//$'\n'/, }"
+fi
+if [[ -z "$not_declared" ]]; then
+  pass "the runtime env has no undeclared provider credentials"
+else
+  fail "runtime env credentials absent from the catalog: ${not_declared//$'\n'/, }"
+fi
+
 # --- installer safety -------------------------------------------------------
 if grep -q 'validate_image_tag' install.sh; then pass "installer rejects floating image tags"; else fail "installer does not validate the image tag"; fi
 if grep -q '10-mw-schemas.sh' install.sh; then pass "installer provisions cp/rid/ai schemas"; else fail "installer does not provision schemas"; fi

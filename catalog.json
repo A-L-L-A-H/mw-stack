@@ -8,7 +8,10 @@
     "  2. Anything reachable from mw-free, directly or through fallbacks, must be free-eligible. CP and the runtime both refuse to start otherwise.",
     "  3. Credentials come from environment variables only. The keys map names the variable; it never holds a secret.",
     "  4. A provider with no key set is skipped at startup, so a missing credential degrades one provider instead of breaking the plane.",
-    "  5. Aliases are stable public names. The provider/model behind them may change without clients noticing."
+    "  5. Aliases are stable public names. The provider/model behind them may change without clients noticing.",
+    "  6. The keys map covers every Bifrost adapter that authenticates with a token. Seven providers (azure, bedrock, bedrock_mantle, sagemaker, vertex, cloudflare, databricks) need extra per-key configuration this catalog cannot express yet; they are rejected at startup rather than failing later.",
+    "  7. Adding a deployment requires a provider name from Bifrost schemas.StandardProviders and a key entry here, even for self-hosted providers that use a placeholder token.",
+    "  8. base_urls for ollama/vllm/sgl are placeholders. Point them at a real endpoint before enabling those providers; no service is shipped for them."
   ],
 
   "keys": {
@@ -27,12 +30,31 @@
     "nebius": "NEBIUS_API_KEY",
     "huggingface": "HUGGINGFACE_API_KEY",
     "ollama": "OLLAMA_API_KEY",
-    "vllm": "VLLM_API_KEY"
+    "vllm": "VLLM_API_KEY",
+    "baseten": "BASETEN_API_KEY",
+    "byteplus": "BYTEPLUS_API_KEY",
+    "elevenlabs": "ELEVENLABS_API_KEY",
+    "github-copilot": "GITHUB_COPILOT_TOKEN",
+    "kimchi": "KIMCHI_API_KEY",
+    "machgen": "MACHGEN_API_KEY",
+    "minimax": "MINIMAX_API_KEY",
+    "opencode-go": "OPENCODE_GO_API_KEY",
+    "opencode-zen": "OPENCODE_ZEN_API_KEY",
+    "parasail": "PARASAIL_API_KEY",
+    "replicate": "REPLICATE_API_KEY",
+    "runway": "RUNWAY_API_KEY",
+    "runware": "RUNWARE_API_KEY",
+    "sarvam": "SARVAM_API_KEY",
+    "sgl": "SGL_API_KEY",
+    "soniox": "SONIOX_API_KEY",
+    "typesafe": "TYPESAFE_API_KEY",
+    "wafer": "WAFER_API_KEY"
   },
 
   "base_urls": {
     "ollama": "http://host.docker.internal:11434",
-    "vllm": "http://vllm:8000"
+    "vllm": "http://vllm:8000",
+    "sgl": "http://sglang:30000"
   },
 
   "deployments": [
