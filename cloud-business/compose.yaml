@@ -144,6 +144,7 @@ services:
       COOLIFY_WRITE_API_TOKEN: ${COOLIFY_WRITE_API_TOKEN:-}
       AI_PROVISIONING_ENABLED: ${AI_PROVISIONING_ENABLED:-false}
       OMNIROUTE_BASE_URL: ${OMNIROUTE_BASE_URL:-http://omniroute:20128}
+      OMNIROUTE_INFERENCE_BASE_URL: ${OMNIROUTE_INFERENCE_BASE_URL:-http://omniroute:20129}
       OMNIROUTE_MANAGEMENT_TOKEN: ${OMNIROUTE_MANAGEMENT_TOKEN:-}
       OMNIROUTE_ALLOWED_MODELS_JSON: ${OMNIROUTE_ALLOWED_MODELS_JSON:-[]}
       OMNIROUTE_DEFAULT_REQUEST_LIMIT: ${OMNIROUTE_DEFAULT_REQUEST_LIMIT:-60}
@@ -270,6 +271,10 @@ services:
       DATA_DIR: /app/data
       PORT: "20128"
       HOSTNAME: 0.0.0.0
+      DASHBOARD_PORT: "20128"
+      API_PORT: "20129"
+      API_HOST: 0.0.0.0
+      REDIS_URL: redis://:${VALKEY_PASSWORD:?VALKEY_PASSWORD is required}@valkey:6379
       REQUIRE_API_KEY: "true"
       INITIAL_PASSWORD: ${OMNIROUTE_INITIAL_PASSWORD:?OMNIROUTE_INITIAL_PASSWORD is required}
       OMNIROUTE_WS_BRIDGE_SECRET: ${OMNIROUTE_WS_BRIDGE_SECRET:?OMNIROUTE_WS_BRIDGE_SECRET is required}
@@ -278,6 +283,9 @@ services:
       - "127.0.0.1:${OMNIROUTE_PORT:-20129}:20128"
     volumes:
       - omniroute_data:/app/data
+    depends_on:
+      valkey:
+        condition: service_healthy
     labels:
       - "traefik.enable=${AI_PUBLIC_ENABLED:-false}"
       - "traefik.docker.network=cloud-business-edge"
@@ -285,7 +293,7 @@ services:
       - "traefik.http.routers.cloud-ai.entrypoints=websecure"
       - "traefik.http.routers.cloud-ai.tls.certresolver=le"
       - "traefik.http.routers.cloud-ai.service=cloud-ai"
-      - "traefik.http.services.cloud-ai.loadbalancer.server.port=20128"
+      - "traefik.http.services.cloud-ai.loadbalancer.server.port=20129"
     networks:
       - cloud-internal
       - cloud-edge
