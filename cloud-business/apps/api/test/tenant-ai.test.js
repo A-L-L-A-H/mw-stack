@@ -41,7 +41,7 @@ async function createApp(pool, aiProvisioningEnabled = true, scopes = ["resource
   };
   await registerTenantRoutes(app, {
     pool, authenticateOrganization, aiProvisioningEnabled, aiPublicEnabled,
-    omniroutePublicBaseUrl: "https://ai.example.com"
+    omniRoutePublicBaseUrl: "https://ai.example.com/v1"
   });
   await app.ready();
   return app;
