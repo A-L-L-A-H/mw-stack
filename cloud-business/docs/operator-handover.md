@@ -94,7 +94,7 @@ bash scripts/bind-tenant-provider.sh <organization-id> <project-uuid> <server-uu
 
 1. Open OmniRoute at `http://127.0.0.1:20129` through SSH port forwarding. Complete setup using the generated `OMNIROUTE_INITIAL_PASSWORD`.
 2. Add upstream provider connections and credentials in the OmniRoute dashboard. Confirm that the intended model IDs appear in the model catalog.
-3. Create an OmniRoute Access Token with `admin` scope under Settings → Access Tokens. Set its value as `OMNIROUTE_MANAGEMENT_TOKEN` in the protected `.env`. Never pass this token to the browser or customer.
+3. Create a dedicated OmniRoute API key in the private API Manager dashboard and grant it only the `manage` scope. Set its value as `OMNIROUTE_MANAGEMENT_TOKEN` in the protected `.env`. Never pass this key to the browser or customer.
 4. Set `OMNIROUTE_ALLOWED_MODELS_JSON` to a non-empty JSON array of exact model IDs, for example:
 
 ```dotenv
