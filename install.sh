@@ -225,15 +225,34 @@ generate_env() {
   fi
 
   echo "[mw-stack] Generating cryptographic secrets in $env_file..."
-  local api_secret jwt_secret enc_key pg_pass session_secret
+  local api_secret jwt_secret enc_key pg_pass session_secret domain
   api_secret="$(openssl rand -hex 24)"
   jwt_secret="$(openssl rand -hex 24)"
   enc_key="$(openssl rand -hex 24)"
   pg_pass="$(openssl rand -hex 24)"
   session_secret="$(openssl rand -hex 32)"
 
+  # No domain needed: derive a public hostname from the VPS IP via nip.io.
+  # The user can configure a real domain later from the mw-cp UI.
+  domain="${MW_DOMAIN:-}"
+  if [[ -z "$domain" ]]; then
+    local public_ip
+    public_ip="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || curl -fsS --max-time 5 https://ifconfig.me 2>/dev/null || true)"
+    if [[ -n "$public_ip" ]]; then
+      domain="${public_ip}.nip.io"
+      echo "[mw-stack] No MW_DOMAIN set; using ${domain} (nip.io). Change it later in mw-cp."
+    else
+      domain="mw.local"
+      echo "[mw-stack] Could not detect public IP; using ${domain} (local-only)." >&2
+    fi
+  fi
+  local acme_email="${MW_ACME_EMAIL:-ops@${domain}}"
+
   $SUDO cp "$INSTALL_DIR/.env.example" "$env_file"
   $SUDO sed -i \
+    -e "s|^MW_DOMAIN=.*|MW_DOMAIN=${domain}|" \
+    -e "s|^MW_ACME_EMAIL=.*|MW_ACME_EMAIL=${acme_email}|" \
+    -e "s|^MW_RID_ISSUER=.*|MW_RID_ISSUER=https://id.${domain}|" \
     -e "s|^MW_PROFILE=.*|MW_PROFILE=${PROFILE}|" \
     -e "s|^MW_MESH_NETWORK_NAME=.*|MW_MESH_NETWORK_NAME=${MESH_NAME}|" \
     -e "s|^MW_MESH_NETWORK_SECRET=.*|MW_MESH_NETWORK_SECRET=${MESH_SECRET}|" \
