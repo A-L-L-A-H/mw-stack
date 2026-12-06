@@ -67,7 +67,7 @@ async function findIdempotentJob(client, organizationId, idempotencyKey) {
   return result.rows[0] ?? null;
 }
 
-export async function registerTenantRoutes(app, { pool, authenticateOrganization, provisioningEnabled = false, aiProvisioningEnabled = false, aiPublicEnabled = false, bifrostPublicBaseUrl = "" }) {
+export async function registerTenantRoutes(app, { pool, authenticateOrganization, provisioningEnabled = false, aiProvisioningEnabled = false, aiPublicEnabled = false, omniRoutePublicBaseUrl = "" }) {
   if (!pool) throw new Error("Tenant routes require a PostgreSQL pool");
 
   app.get("/api/v1/tenant/context", { preHandler: [authenticateOrganization] }, async (request) => ({
@@ -129,7 +129,7 @@ export async function registerTenantRoutes(app, { pool, authenticateOrganization
       await setOrganizationContext(client, request.organizationAuth.organizationId);
       const quota = await getTenantQuota(client, request.organizationAuth.organizationId);
       const result = await client.query(
-        "SELECT COALESCE(sum(quantity), 0) AS upstream_requests, COALESCE(sum(amount_usd), 0) AS cost_usd, COALESCE(sum((metadata->>'inputTokens')::numeric), 0) AS input_tokens, COALESCE(sum((metadata->>'outputTokens')::numeric), 0) AS output_tokens, COALESCE(sum((metadata->>'totalTokens')::numeric), 0) AS total_tokens FROM tenant_usage_events WHERE organization_id = $1 AND source = 'bifrost_prometheus' AND occurred_at >= date_trunc('month', now())",
+        "SELECT COALESCE(sum(quantity), 0) AS upstream_requests, COALESCE(sum(amount_usd), 0) AS cost_usd, COALESCE(sum((metadata->>'inputTokens')::numeric), 0) AS input_tokens, COALESCE(sum((metadata->>'outputTokens')::numeric), 0) AS output_tokens, COALESCE(sum((metadata->>'totalTokens')::numeric), 0) AS total_tokens FROM tenant_usage_events WHERE organization_id = $1 AND source = 'omniroute_api' AND occurred_at >= date_trunc('month', now())",
         [request.organizationAuth.organizationId]
       );
       await client.query("COMMIT");
@@ -320,7 +320,7 @@ export async function registerTenantRoutes(app, { pool, authenticateOrganization
         return { error: "tenant_quota_exceeded", resourceKind: "ai_gateway", limit: quota.maxAiGateways };
       }
       const resource = await client.query(
-        "INSERT INTO tenant_resources (organization_id, name, kind, status, provider, configuration, created_by) VALUES ($1, $2, 'ai_gateway', 'pending', 'bifrost', '{}'::jsonb, $3) RETURNING id, name, kind, status, provider, created_at, updated_at",
+        "INSERT INTO tenant_resources (organization_id, name, kind, status, provider, configuration, created_by) VALUES ($1, $2, 'ai_gateway', 'pending', 'omniroute', '{}'::jsonb, $3) RETURNING id, name, kind, status, provider, created_at, updated_at",
         [organizationId, request.body.name, request.organizationAuth.subject]
       );
       const job = await client.query(
@@ -371,10 +371,10 @@ export async function registerTenantRoutes(app, { pool, authenticateOrganization
         reply.code(409);
         return { error: "credential_not_ready" };
       }
-      const key = decryptSecret(resource.configuration.credential, process.env.BIFROST_KEY_ENCRYPTION_KEY);
+      const key = decryptSecret(resource.configuration.credential, process.env.OMNIROUTE_KEY_ENCRYPTION_KEY);
       reply.header("Cache-Control", "no-store");
       reply.header("Pragma", "no-cache");
-      return { resourceId: resource.id, key, baseUrl: bifrostPublicBaseUrl };
+      return { resourceId: resource.id, key, baseUrl: omniRoutePublicBaseUrl };
     } catch {
       await client.query("ROLLBACK").catch(() => {});
       reply.code(503);
