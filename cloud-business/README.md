@@ -99,11 +99,17 @@ sudo bash scripts/backup.sh
 
 The backup utility creates a local PostgreSQL dump and archives active persistent volumes. It is not an off-site backup service.
 
-## Control-plane boundary
+## Control-plane and tenant boundary
 
-The Next.js console and Fastify API are included. The API provides a read-only live inventory through the restricted Docker socket proxy, plus optional read-only integrations for a remote Coolify worker and Bifrost model inventory. Every `/api/v1/*` request requires a generated server-to-server bearer token shared only by the Console and API; the health endpoint remains available to Docker. Configure `COOLIFY_BASE_URL` and a least-privilege Coolify read token to inspect remote servers/projects/apps/databases/services. Configure `BIFROST_BASE_URL` (and `BIFROST_API_KEY` when enabled) to inspect models through the OpenAI-compatible `/v1/models` endpoint. Adapters never return upstream credentials or raw resource payloads. They do not yet install or mutate workloads, manage tenants, or provision cloud resources. Future actions must call the owning upstream engine API (for example Coolify or Bifrost), not bypass it with Docker socket writes. This is not yet a managed public cloud, global CDN, multi-region platform, or HA cluster.
+The Next.js Console and Fastify API provide the customer/operator control plane. Logto organization access tokens are verified against the configured JWKS, issuer, audience, expiry, organization claim, and required scopes. PostgreSQL FORCE RLS isolates customer resources, provisioning jobs, audit events, provider bindings, quotas, and usage events. The API connects with the restricted `cloud_api` role; a separate private worker uses the non-superuser `cloud_worker` role for cross-tenant jobs.
 
-Before public production exposure, configure DNS, TLS routing, Logto email connector and OIDC client, firewall rules, off-host backups, alerting, pinned image digests, rate limits/bot protection, and tested restores. See [production-readiness.md](docs/production-readiness.md).
+Application requests are executed by the Coolify adapter using an operator-managed project/environment binding per organization. AI gateway requests create Bifrost customers and virtual keys with explicit provider/model/key allowlists, per-tenant budgets, and rate limits. Virtual keys are encrypted at rest and can only be revealed by authorized organization members. AI cost, token, and upstream-call usage is aggregated from Prometheus. The worker reconciles provider state and retries recoverable jobs.
+
+The optional public AI route exposes only Bifrost `/v1/*`; it is disabled by default. Bifrost management APIs, dashboards, Logto Admin, and other operator interfaces remain private. The Docker socket proxy is restricted to read-only inventory and is not used to provision workloads. All workload changes go through the owning provider API.
+
+This is a single-node Compose control plane, not yet a generally available managed cloud, global CDN, multi-region platform, or HA cluster. Self-service tenant creation, private Git credentials, build secrets, custom domains, resource deletion, non-AI usage metering, subscription billing, payment processing, and multi-node scheduling are not implemented.
+
+Before public production exposure, configure DNS, TLS routing, Logto email connector and OIDC client, provider credentials and tenant bindings, firewall rules, off-host backups, alerting, pinned image digests, rate limits/bot protection, and tested restores. See [production-readiness.md](docs/production-readiness.md).
 
 ## Licensing
 
