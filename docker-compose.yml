@@ -53,14 +53,14 @@ services:
       MW_LORE_URL: "http://mw-lore:4450"
       MW_MYLOVE_URL: "http://mw-mylove:4460"
       MW_STUDIO_URL: "http://mw-studio:4470"
-      MW_RID_URL: "http://mw-rid:4480"
+      MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
       MW_ROCKSOUL_GATEWAY_URL: "http://mw-rocksoul-gateway:4510"
       ROCKSOUL_GATEWAY_URL: "http://mw-rocksoul-gateway:4510"
       MW_ROCKSOUL_CORE_URL: "http://mw-rocksoul-core:4520"
       MW_ROCKSOUL_MCP_URL: "http://mw-rocksoul-mcp:4530"
       MW_ROCKSOUL_SANDBOX_URL: "http://mw-rocksoul-sandbox:4540"
-      MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
-      MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
+      MW_RID_ISSUER: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_JWKS_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}/jwks"
       MW_API_SECRET: "${MW_API_SECRET:-}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
       MW_ENCRYPTION_KEY: "${MW_ENCRYPTION_KEY:-}"
@@ -80,23 +80,29 @@ services:
       - mw-control
 
   # ---------------------------------------------------------------------------
-  # ID / OPS / SAAS / FULL — Sovereign OIDC Identity Provider (mw-rid)
+  # ID PROFILE ONLY — local OIDC provider for development
+  #
+  # Production identity is the Cloudflare Worker at MW_RID_ISSUER. Running a
+  # second production IdP here would mint tokens with a different issuer that
+  # the rest of the stack would reject. Use `id` only when developing RID
+  # itself, and point MW_RID_ISSUER at http://127.0.0.1:4480 in that case.
   # ---------------------------------------------------------------------------
   mw-rid:
     image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-rid:${MW_IMAGE_TAG:-latest}
     container_name: mw-rid
     restart: unless-stopped
     mem_limit: 128m
-    profiles: ["paas-minimal", "id", "ops", "saas", "business", "full"]
+    profiles: ["id"]
     ports:
       - "${MW_RID_PORT:-4480}:4480"
     environment:
       MW_RID_PORT: "4480"
       MW_RID_HOST: "0.0.0.0"
-      MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
+      MW_RID_ISSUER: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
       MW_RID_DB_PATH: "/data/rid.sqlite"
       MW_RID_BOOTSTRAP_SECRET: "${RID_BOOTSTRAP_SECRET:-}"
       MW_RID_COOKIE_SECRET: "${MW_JWT_SECRET:-}"
+      MW_RID_SIGNING_KEY_PATH: "/data/rid-signing-key.pem"
     volumes:
       - mw_rid_data:/data
     healthcheck:
@@ -122,9 +128,9 @@ services:
       MW_LAB_ADDR: "0.0.0.0:4400"
       MW_ECHO_URL: "http://mw-echo:4310"
       MW_MISSION_URL: "http://mw-mission:4410"
-      MW_RID_URL: "http://mw-rid:4480"
-      MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
-      MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
+      MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_ISSUER: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_JWKS_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}/jwks"
       MW_API_SECRET: "${MW_API_SECRET:-}"
     volumes:
       - mw_lab_data:/data
@@ -151,9 +157,9 @@ services:
       MW_MISSION_ADDR: "0.0.0.0:4410"
       MW_MISSION_DB: "/data/mw-mission.db"
       MW_ECHO_URL: "http://mw-echo:4310"
-      MW_RID_URL: "http://mw-rid:4480"
-      MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
-      MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
+      MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_ISSUER: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_JWKS_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}/jwks"
       MW_API_SECRET: "${MW_API_SECRET:-}"
     volumes:
       - mw_mission_data:/data
@@ -180,9 +186,15 @@ services:
       PORT: "4440"
       MW_CONTROL_PLANE_ADDR: "0.0.0.0:4440"
       MW_ECHO_URL: "http://mw-echo:4310"
-      MW_RID_URL: "http://mw-rid:4480"
-      MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
-      MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
+      MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_ISSUER: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_JWKS_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}/jwks"
+      # AI: CP is the only authorized entry point. It reads the catalog for
+      # aliases/policy and proxies requests to the sibling runtime over
+      # loopback with the shared token, which never leaves the server.
+      MW_AI_URL: "http://127.0.0.1:4401"
+      MW_AI_CATALOG: "/etc/mw-ai/catalog.json"
+      MW_AI_RUNTIME_TOKEN: "${MW_AI_RUNTIME_TOKEN:?MW_AI_RUNTIME_TOKEN is required}"
       MW_API_SECRET: "${MW_API_SECRET:-}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
       MW_SESSION_SECRET: "${MW_SESSION_SECRET:-}"
@@ -191,6 +203,9 @@ services:
       MW_ENABLE_MWUI_EMBEDDED: "on"
     volumes:
       - mw_cp_data:/data
+      # The catalog the runtime executes from: CP validates it and enforces the
+      # mw-free policy from the exact configuration in force.
+      - ./catalog.json:/etc/mw-ai/catalog.json:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4440/healthz >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4440/healthz >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -200,7 +215,11 @@ services:
       - mw-control
 
   # ---------------------------------------------------------------------------
-  # SAAS / FULL — Postgres + Dock + Design + Board
+  # PAAS-MINIMAL / SAAS / BUSINESS / FULL — Shared PostgreSQL
+  #
+  # One instance, one logical database, three isolated schemas (cp/rid/ai) and
+  # three least-privilege roles. Provisioning is idempotent and runs both on a
+  # fresh volume (entrypoint hook) and on upgrade (installer / mwctl).
   # ---------------------------------------------------------------------------
   postgres:
     image: postgres:16-alpine
@@ -209,19 +228,112 @@ services:
     mem_limit: 384m
     profiles: ["paas-minimal", "saas", "business", "full"]
     environment:
-      POSTGRES_DB: "${POSTGRES_DB:-moonwitness}"
+      POSTGRES_DB: "${POSTGRES_DB:-mw_platform}"
       POSTGRES_USER: "${POSTGRES_USER:-moonwitness}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-moonwitness}"
+      MW_DB_CP_PASSWORD: "${MW_DB_CP_PASSWORD:-}"
+      MW_DB_RID_PASSWORD: "${MW_DB_RID_PASSWORD:-}"
+      MW_DB_AI_PASSWORD: "${MW_DB_AI_PASSWORD:-}"
     volumes:
       - mw_postgres_data:/var/lib/postgresql/data
+      # Creates cp/rid/ai schemas + mw_cp/mw_rid/mw_ai roles on first boot.
+      - ./scripts/provision-db.sh:/docker-entrypoint-initdb.d/10-mw-schemas.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-moonwitness} -d ${POSTGRES_DB:-moonwitness}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-moonwitness} -d ${POSTGRES_DB:-mw_platform}"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
       - mw-control
 
+  # ---------------------------------------------------------------------------
+  # AI / PAAS-MINIMAL / BUSINESS / FULL — MW AI runtime (loopback only)
+  #
+  # The same binary as mw-cp, started as `ai-runtime`: Bifrost (Apache-2.0, Go)
+  # is linked in, so there is no separate engine image, no Python, and no
+  # second database. It shares the CP container's network namespace, so it is
+  # reachable at 127.0.0.1:4401 by CP and by nothing else: no published port,
+  # no Caddy route, no inter-container address.
+  #
+  # Crash isolation is why it is a separate process rather than a goroutine:
+  # a provider adapter fault restarts the runtime, not the control plane.
+  # ---------------------------------------------------------------------------
+  mw-ai-runtime:
+    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-cp:${MW_IMAGE_TAG:-latest}
+    container_name: mw-ai-runtime
+    restart: unless-stopped
+    # Measured baseline with all providers configured: ~71 MB working set,
+    # ~113 MB private. The headroom covers streaming buffers and a large
+    # request body (the runtime caps bodies at 16 MiB).
+    mem_limit: 256m
+    profiles: ["paas-minimal", "business", "full"]
+    command: ["ai-runtime", "--listen", "127.0.0.1:4401", "--catalog", "/etc/mw-ai/catalog.json"]
+    network_mode: "service:mw-cp"
+    environment:
+      MW_AI_RUNTIME_TOKEN: "${MW_AI_RUNTIME_TOKEN:?MW_AI_RUNTIME_TOKEN is required}"
+      # Provider credentials. A provider whose key is empty is skipped at
+      # startup, so a partial configuration degrades one provider only. These
+      # names must match the catalog's `keys` map exactly: a provider listed
+      # here but absent from the catalog is never handed to Bifrost, and a key
+      # in the catalog with no env var here can never be configured.
+      #
+      # Credentials for all 34 token-based Bifrost adapters are declared here.
+      # A provider activates only when it also has a deployment in catalog.json
+      # (the shipped catalog deploys gemini, groq and openrouter); adding one is
+      # config-only. The other 7 adapters (azure, bedrock, bedrock_mantle,
+      # sagemaker, vertex, cloudflare, databricks) need per-key config the
+      # catalog cannot express yet; see mw-ai/vendors/bifrost/VENDOR.md.
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      MISTRAL_API_KEY: "${MISTRAL_API_KEY:-}"
+      COHERE_API_KEY: "${COHERE_API_KEY:-}"
+      XAI_API_KEY: "${XAI_API_KEY:-}"
+      PERPLEXITY_API_KEY: "${PERPLEXITY_API_KEY:-}"
+      CEREBRAS_API_KEY: "${CEREBRAS_API_KEY:-}"
+      FIREWORKS_API_KEY: "${FIREWORKS_API_KEY:-}"
+      NEBIUS_API_KEY: "${NEBIUS_API_KEY:-}"
+      HUGGINGFACE_API_KEY: "${HUGGINGFACE_API_KEY:-}"
+      OLLAMA_API_KEY: "${OLLAMA_API_KEY:-}"
+      VLLM_API_KEY: "${VLLM_API_KEY:-}"
+      BASETEN_API_KEY: "${BASETEN_API_KEY:-}"
+      BYTEPLUS_API_KEY: "${BYTEPLUS_API_KEY:-}"
+      ELEVENLABS_API_KEY: "${ELEVENLABS_API_KEY:-}"
+      GITHUB_COPILOT_TOKEN: "${GITHUB_COPILOT_TOKEN:-}"
+      KIMCHI_API_KEY: "${KIMCHI_API_KEY:-}"
+      MACHGEN_API_KEY: "${MACHGEN_API_KEY:-}"
+      MINIMAX_API_KEY: "${MINIMAX_API_KEY:-}"
+      OPENCODE_GO_API_KEY: "${OPENCODE_GO_API_KEY:-}"
+      OPENCODE_ZEN_API_KEY: "${OPENCODE_ZEN_API_KEY:-}"
+      PARASAIL_API_KEY: "${PARASAIL_API_KEY:-}"
+      REPLICATE_API_KEY: "${REPLICATE_API_KEY:-}"
+      RUNWAY_API_KEY: "${RUNWAY_API_KEY:-}"
+      RUNWARE_API_KEY: "${RUNWARE_API_KEY:-}"
+      SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
+      SGL_API_KEY: "${SGL_API_KEY:-}"
+      SONIOX_API_KEY: "${SONIOX_API_KEY:-}"
+      TYPESAFE_API_KEY: "${TYPESAFE_API_KEY:-}"
+      WAFER_API_KEY: "${WAFER_API_KEY:-}"
+    volumes:
+      - ./catalog.json:/etc/mw-ai/catalog.json:ro
+    depends_on:
+      mw-cp:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4401/health/liveliness >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+
+  # ---------------------------------------------------------------------------
+  # SAAS / FULL — Dock + Design + Board
+  # ---------------------------------------------------------------------------
   mw-dock:
     image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-dock:${MW_IMAGE_TAG:-latest}
     container_name: mw-dock
@@ -231,12 +343,12 @@ services:
       - "${MW_DOCK_PORT:-3000}:3000"
     environment:
       PORT: "3000"
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-moonwitness}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-mw_platform}"
       MW_ECHO_URL: "http://mw-echo:4310"
       MW_MISSION_URL: "http://mw-mission:4410"
-      MW_RID_URL: "http://mw-rid:4480"
-      MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
-      MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
+      MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_ISSUER: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_JWKS_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}/jwks"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
     volumes:
       - mw_dock_data:/data
@@ -261,7 +373,7 @@ services:
       - "${MW_DESIGN_PORT:-8080}:8080"
     environment:
       PORT: "8080"
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-moonwitness}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-mw_platform}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
     volumes:
       - mw_design_data:/data
@@ -282,7 +394,7 @@ services:
       - "${MW_BOARD_PORT:-3001}:3001"
     environment:
       PORT: "3001"
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-moonwitness}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-mw_platform}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
       MW_DOCK_URL: "http://mw-dock:3000"
       MW_CP_URL: "http://mw-cp:4440"
@@ -315,9 +427,9 @@ services:
       - "3799:3799/udp"
     environment:
       PORT: "8091"
-      MW_RID_URL: "http://mw-rid:4480"
-      MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
-      MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
+      MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_ISSUER: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_JWKS_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}/jwks"
       MW_API_SECRET: "${MW_API_SECRET:-}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
     volumes:
@@ -402,9 +514,9 @@ services:
       MW_NEXUS_URL: "http://mw-nexus:4430"
       MW_LORE_URL: "http://mw-lore:4450"
       MW_ECHO_URL: "http://mw-echo:4310"
-      MW_RID_URL: "http://mw-rid:4480"
-      MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
-      MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
+      MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_ISSUER: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_JWKS_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}/jwks"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4460/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4460/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -453,9 +565,9 @@ services:
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       NVIDIA_API_KEY: "${NVIDIA_API_KEY:-}"
       MW_ECHO_URL: "http://mw-echo:4310"
-      MW_RID_URL: "http://mw-rid:4480"
-      MW_RID_ISSUER: "https://id.${MW_DOMAIN:-mw.local}"
-      MW_RID_JWKS_URL: "http://mw-rid:4480/jwks"
+      MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_ISSUER: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
+      MW_RID_JWKS_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}/jwks"
       MW_API_SECRET: "${MW_API_SECRET:-}"
     volumes:
       - mw_rocksoul_gateway_data:/data
@@ -502,7 +614,7 @@ services:
       PORT: "4530"
       ROCKSOUL_MCP_PORT: "4530"
       MW_ECHO_URL: "http://mw-echo:4310"
-      MW_RID_URL: "http://mw-rid:4480"
+      MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
       MW_XV_URL: "http://mw-board:3001"
       MW_CP_URL: "http://mw-cp:4440"
       MW_ISP_URL: "http://mw-isp:8091"

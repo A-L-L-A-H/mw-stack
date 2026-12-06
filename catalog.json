@@ -1,0 +1,89 @@
+{
+  "_comment": [
+    "MW AI catalog — the single source of truth for the AI plane.",
+    "Read by MW CP (policy, aliases, free guarantee) and by the MW AI runtime (mw-cp ai-runtime), which executes through Bifrost.",
+    "",
+    "Rules:",
+    "  1. free_eligible: true is an explicit promise that the model can be used without payment. A provider's free trial does not qualify.",
+    "  2. Anything reachable from mw-free, directly or through fallbacks, must be free-eligible. CP and the runtime both refuse to start otherwise.",
+    "  3. Credentials come from environment variables only. The keys map names the variable; it never holds a secret.",
+    "  4. A provider with no key set is skipped at startup, so a missing credential degrades one provider instead of breaking the plane.",
+    "  5. Aliases are stable public names. The provider/model behind them may change without clients noticing.",
+    "  6. The keys map covers every Bifrost adapter that authenticates with a token. Seven providers (azure, bedrock, bedrock_mantle, sagemaker, vertex, cloudflare, databricks) need extra per-key configuration this catalog cannot express yet; they are rejected at startup rather than failing later.",
+    "  7. Adding a deployment requires a provider name from Bifrost schemas.StandardProviders and a key entry here, even for self-hosted providers that use a placeholder token.",
+    "  8. base_urls for ollama/vllm/sgl are placeholders. Point them at a real endpoint before enabling those providers; no service is shipped for them."
+  ],
+
+  "keys": {
+    "openrouter": "OPENROUTER_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "cohere": "COHERE_API_KEY",
+    "xai": "XAI_API_KEY",
+    "perplexity": "PERPLEXITY_API_KEY",
+    "cerebras": "CEREBRAS_API_KEY",
+    "fireworks": "FIREWORKS_API_KEY",
+    "nebius": "NEBIUS_API_KEY",
+    "huggingface": "HUGGINGFACE_API_KEY",
+    "ollama": "OLLAMA_API_KEY",
+    "vllm": "VLLM_API_KEY",
+    "baseten": "BASETEN_API_KEY",
+    "byteplus": "BYTEPLUS_API_KEY",
+    "elevenlabs": "ELEVENLABS_API_KEY",
+    "github-copilot": "GITHUB_COPILOT_TOKEN",
+    "kimchi": "KIMCHI_API_KEY",
+    "machgen": "MACHGEN_API_KEY",
+    "minimax": "MINIMAX_API_KEY",
+    "opencode-go": "OPENCODE_GO_API_KEY",
+    "opencode-zen": "OPENCODE_ZEN_API_KEY",
+    "parasail": "PARASAIL_API_KEY",
+    "replicate": "REPLICATE_API_KEY",
+    "runway": "RUNWAY_API_KEY",
+    "runware": "RUNWARE_API_KEY",
+    "sarvam": "SARVAM_API_KEY",
+    "sgl": "SGL_API_KEY",
+    "soniox": "SONIOX_API_KEY",
+    "typesafe": "TYPESAFE_API_KEY",
+    "wafer": "WAFER_API_KEY"
+  },
+
+  "base_urls": {
+    "ollama": "http://host.docker.internal:11434",
+    "vllm": "http://vllm:8000",
+    "sgl": "http://sglang:30000"
+  },
+
+  "deployments": [
+    { "alias": "mw-free", "provider": "openrouter", "model": "google/gemini-2.0-flash-exp:free", "free_eligible": true, "tags": ["free", "fast"] },
+    { "alias": "mw-free", "provider": "groq", "model": "llama-3.1-8b-instant", "free_eligible": true, "tags": ["free", "fast"] },
+    { "alias": "mw-free", "provider": "groq", "model": "llama-3.3-70b-versatile", "free_eligible": true, "tags": ["free", "general"] },
+
+    { "alias": "mw-fast", "provider": "groq", "model": "llama-3.1-8b-instant", "free_eligible": true, "tags": ["fast"] },
+    { "alias": "mw-fast", "provider": "openrouter", "model": "google/gemini-2.0-flash-exp:free", "free_eligible": true, "tags": ["fast"] },
+
+    { "alias": "mw-general", "provider": "gemini", "model": "gemini-2.0-flash", "free_eligible": false, "tags": ["general"] },
+    { "alias": "mw-general", "provider": "groq", "model": "llama-3.3-70b-versatile", "free_eligible": true, "tags": ["general"] },
+
+    { "alias": "mw-code", "provider": "openrouter", "model": "qwen/qwen-2.5-coder-32b-instruct", "free_eligible": false, "tags": ["code"] },
+    { "alias": "mw-code", "provider": "groq", "model": "llama-3.3-70b-versatile", "free_eligible": true, "tags": ["code"] },
+
+    { "alias": "mw-reason", "provider": "openrouter", "model": "deepseek/deepseek-r1", "free_eligible": false, "tags": ["reasoning"] },
+    { "alias": "mw-reason", "provider": "gemini", "model": "gemini-2.0-flash", "free_eligible": false, "tags": ["reasoning"] },
+
+    { "alias": "mw-auto", "provider": "gemini", "model": "gemini-2.0-flash", "free_eligible": false, "tags": ["auto"] },
+    { "alias": "mw-auto", "provider": "groq", "model": "llama-3.3-70b-versatile", "free_eligible": true, "tags": ["auto"] },
+    { "alias": "mw-auto", "provider": "openrouter", "model": "google/gemini-2.0-flash-exp:free", "free_eligible": true, "tags": ["auto"] }
+  ],
+
+  "fallbacks": {
+    "mw-auto": ["mw-free"],
+    "mw-fast": ["mw-free"],
+    "mw-general": ["mw-free"],
+    "mw-code": ["mw-free"],
+    "mw-reason": ["mw-free"]
+  }
+}

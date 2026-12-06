@@ -17,7 +17,7 @@ declare -a SERVICES=(
   "mw-lore|${MW_LORE_URL:-http://${HOST}:${MW_LORE_PORT:-4450}}"
   "mw-mylove|${MW_MYLOVE_URL:-http://${HOST}:${MW_MYLOVE_PORT:-4460}}"
   "mw-studio|${MW_STUDIO_URL:-http://${HOST}:${MW_STUDIO_PORT:-4470}}"
-  "mw-rid|${MW_RID_URL:-http://${HOST}:${MW_RID_PORT:-4480}}"
+  "mw-rid|${MW_RID_URL:-https://id.a-l-l-a-h.com}"
   "mw-rocksoul-gateway|${MW_ROCKSOUL_GATEWAY_URL:-http://${HOST}:${MW_ROCKSOUL_GATEWAY_PORT:-4510}}"
   "mw-rocksoul-core|${MW_ROCKSOUL_CORE_URL:-http://${HOST}:${MW_ROCKSOUL_CORE_PORT:-4520}}"
   "mw-rocksoul-mcp|${MW_ROCKSOUL_MCP_URL:-http://${HOST}:${MW_ROCKSOUL_MCP_PORT:-4530}}"
@@ -25,8 +25,8 @@ declare -a SERVICES=(
 )
 
 declare -a CONTRACTS=(
-  "mw-rid-oidc|${MW_RID_URL:-http://${HOST}:${MW_RID_PORT:-4480}}/.well-known/openid-configuration"
-  "mw-rid-jwks|${MW_RID_URL:-http://${HOST}:${MW_RID_PORT:-4480}}/jwks"
+  "mw-rid-oidc|${MW_RID_URL:-https://id.a-l-l-a-h.com}/.well-known/openid-configuration"
+  "mw-rid-jwks|${MW_RID_URL:-https://id.a-l-l-a-h.com}/jwks"
   "mw-dock-realtime|${MW_DOCK_URL:-http://${HOST}:${MW_DOCK_PORT:-3000}}/api/v1/dock/realtime"
 )
 
@@ -135,7 +135,7 @@ for entry in "${CONTRACTS[@]}"; do
   probe_endpoint "$name" "$endpoint"
 done
 
-rid_base="${MW_RID_URL:-http://${HOST}:${MW_RID_PORT:-4480}}"
+rid_base="${MW_RID_URL:-https://id.a-l-l-a-h.com}"
 probe_contract_body "mw-rid-oidc-contract" "${rid_base%/}/.well-known/openid-configuration" '"issuer"[[:space:]]*:[[:space:]]*"[^"]+"|"jwks_uri"[[:space:]]*:[[:space:]]*"[^"]+"'
 probe_contract_body "mw-rid-jwks-contract" "${rid_base%/}/jwks" '"keys"[[:space:]]*:[[:space:]]*\['
 probe_realtime_contract

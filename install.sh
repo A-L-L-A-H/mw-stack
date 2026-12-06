@@ -24,7 +24,6 @@ declare -A SRC_REPO=(
   ["mw-lab"]="mw-lab"
   ["mw-mission"]="mw-mission"
   ["mw-cp"]="mw-cp"
-  ["mw-ai"]="mw-ai"
   ["mw-dock"]="mw-dock"
   ["mw-design"]="mw-design"
   ["mw-xv"]="mw-board"
@@ -61,7 +60,7 @@ Options:
   --profile <name>   Fleet profile (paas-minimal, lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full)
   --dir <path>       Installation directory (default: /opt/mw-stack)
   --no-start         Install and configure without starting containers
-  --without-ai       Exclude MW AI service from installation
+  --without-ai       Exclude the MW AI runtime from installation
   --with-tier2-backup Enable opt-in cloudflared Tier-2 backup
   -h, --help         Show this help message
 EOF
@@ -124,11 +123,11 @@ validate_profile() {
 if [[ -z "$PROFILE" ]]; then
   if [[ -t 0 ]]; then
     echo "Select MoonWitness deployment profile:"
-    echo "  1) paas-minimal - PaaS MVP: mw-cp + mw-rid + postgres + caddy (RECOMMENDED)"
+    echo "  1) paas-minimal - PaaS MVP: mw-cp + postgres + caddy + AI runtime (RECOMMENDED)"
     echo "  2) lite         - mw-echo core node (:4310)"
-    echo "  3) id           - mw-rid OIDC identity provider (:4480)"
-    echo "  4) ops          - mw-echo + mw-rid + mw-lab + mw-mission + mw-cp"
-    echo "  5) saas         - postgres + mw-rid + mw-dock + mw-design + mw-board"
+    echo "  3) id           - local mw-rid for RID development (:4480)"
+    echo "  4) ops          - mw-echo + mw-lab + mw-mission + mw-cp"
+    echo "  5) saas         - postgres + mw-dock + mw-design + mw-board"
     echo "  6) isp          - mw-isp (:8091 + RADIUS UDP 1812/1813)"
     echo "  7) epistemic    - mw-corpus + mw-nexus + mw-lore"
     echo "  8) rocksoul     - mw-rocksoul-gateway + core + mcp + sandbox (:4510-:4540)"
@@ -158,6 +157,14 @@ if [[ -z "$MESH_SECRET" ]]; then
 fi
 
 validate_profile "$PROFILE"
+
+validate_image_tag() {
+  if [[ -z "$IMAGE_TAG" || "$IMAGE_TAG" == "latest" ]]; then
+    echo "[mw-stack] ERROR: MW_IMAGE_TAG must be a pinned release tag (got '${IMAGE_TAG:-<empty>}')." >&2
+    echo "[mw-stack]        Production deployments must never use 'latest'." >&2
+    exit 1
+  fi
+}
 
 ensure_docker() {
   if ! command -v docker >/dev/null 2>&1; then
@@ -233,11 +240,16 @@ generate_env() {
 
   echo "[mw-stack] Generating cryptographic secrets in $env_file..."
   local api_secret jwt_secret enc_key pg_pass session_secret domain
+  local cp_db_pass rid_db_pass ai_db_pass ai_runtime_token
   api_secret="$(openssl rand -hex 24)"
   jwt_secret="$(openssl rand -hex 24)"
   enc_key="$(openssl rand -hex 24)"
   pg_pass="$(openssl rand -hex 24)"
   session_secret="$(openssl rand -hex 32)"
+  cp_db_pass="$(openssl rand -hex 24)"
+  rid_db_pass="$(openssl rand -hex 24)"
+  ai_db_pass="$(openssl rand -hex 24)"
+  ai_runtime_token="$(openssl rand -hex 32)"
 
   # No domain needed: derive a public hostname from the VPS IP via nip.io.
   # The user can configure a real domain later from the mw-cp UI.
@@ -259,7 +271,6 @@ generate_env() {
   $SUDO sed -i \
     -e "s|^MW_DOMAIN=.*|MW_DOMAIN=${domain}|" \
     -e "s|^MW_ACME_EMAIL=.*|MW_ACME_EMAIL=${acme_email}|" \
-    -e "s|^MW_RID_ISSUER=.*|MW_RID_ISSUER=https://id.${domain}|" \
     -e "s|^MW_PROFILE=.*|MW_PROFILE=${PROFILE}|" \
     -e "s|^MW_MESH_NETWORK_NAME=.*|MW_MESH_NETWORK_NAME=${MESH_NAME}|" \
     -e "s|^MW_MESH_NETWORK_SECRET=.*|MW_MESH_NETWORK_SECRET=${MESH_SECRET}|" \
@@ -268,6 +279,10 @@ generate_env() {
     -e "s|^MW_ENCRYPTION_KEY=.*|MW_ENCRYPTION_KEY=${enc_key}|" \
     -e "s|^MW_SESSION_SECRET=.*|MW_SESSION_SECRET=${session_secret}|" \
     -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${pg_pass}|" \
+    -e "s|^MW_DB_CP_PASSWORD=.*|MW_DB_CP_PASSWORD=${cp_db_pass}|" \
+    -e "s|^MW_DB_RID_PASSWORD=.*|MW_DB_RID_PASSWORD=${rid_db_pass}|" \
+    -e "s|^MW_DB_AI_PASSWORD=.*|MW_DB_AI_PASSWORD=${ai_db_pass}|" \
+    -e "s|^MW_AI_RUNTIME_TOKEN=.*|MW_AI_RUNTIME_TOKEN=${ai_runtime_token}|" \
     "$env_file"
   $SUDO chmod 600 "$env_file"
 }
@@ -392,37 +407,71 @@ bootstrap_profile_images() {
 }
 
 ensure_rid_signing_key() {
-  # mw-rid requires a persistent RSA key at MW_RID_SIGNING_KEY_PATH.
-  # The compose file mounts /data/rid-signing-key.pem from the mw_rid_data volume.
-  # If the key doesn't exist in the volume, generate a new one.
-  echo "[mw-stack] Ensuring mw-rid signing key exists..."
-  if ! $SUDO docker run --rm -v mw-stack_mw_rid_data:/data alpine ls /data/rid-signing-key.pem >/dev/null 2>&1; then
-    echo "[mw-stack] Generating RSA signing key for mw-rid..."
-    local key_pem
-    key_pem="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out - 2>/dev/null)"
-    printf '%s\n' "$key_pem" | $SUDO docker run -i --rm -v mw-stack_mw_rid_data:/data alpine sh -c 'cat > /data/rid-signing-key.pem'
-    $SUDO docker run --rm -v mw-stack_mw_rid_data:/data alpine chmod 600 /data/rid-signing-key.pem
-  else
-    echo "[mw-stack] mw-rid signing key already present in volume."
-  fi
+  # mw-rid fails closed without a persistent RSA key at /data/rid-signing-key.pem
+  # (mw_rid_data volume). Compose resolves the volume name for us, so we run the
+  # helper inside the service itself instead of guessing the project prefix.
+  # Production uses the Cloudflare Worker and its managed signing keys, so the
+  # local RSA key is only needed when developing RID itself.
+  case "$PROFILE" in
+    id) ;;
+    *) return 0 ;;
+  esac
+  echo "[mw-stack] Ensuring local mw-rid signing key exists..."
+  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
+    run --rm --no-deps -T --entrypoint sh mw-rid -c \
+    'if [ ! -s /data/rid-signing-key.pem ]; then cat > /data/rid-signing-key.pem && chmod 600 /data/rid-signing-key.pem && echo GENERATED; else echo PRESENT; fi' \
+    < <(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)
+}
+
+provision_database() {
+  # One PostgreSQL instance, one logical database, three isolated schemas.
+  # The same script runs from docker-entrypoint-initdb.d on a fresh volume;
+  # running it again here makes upgrades and re-installs idempotent.
+  echo "[mw-stack] Provisioning PostgreSQL schemas and roles..."
+  local retries=60
+  while [[ $retries -gt 0 ]]; do
+    if $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
+        exec -T postgres pg_isready >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+    retries=$((retries - 1))
+  done
+  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
+    exec -T postgres sh /docker-entrypoint-initdb.d/10-mw-schemas.sh
 }
 
 start_stack() {
   echo "[mw-stack] Bootstrapping images for profile '${PROFILE}'..."
-  ensure_rid_signing_key
   bootstrap_profile_images
-  echo "[mw-stack] Pulling images for profile '${PROFILE}'..."
-  # Force local registry for pull
+  ensure_rid_signing_key
+
   local env_file="$INSTALL_DIR/.env"
   $SUDO sed -i 's|^MW_IMAGE_REGISTRY=.*|MW_IMAGE_REGISTRY=localhost:5000|' "$env_file"
-  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" pull
-  echo "[mw-stack] Starting MoonWitness fleet (profile: ${PROFILE})..."
+
+  # The service list comes from compose itself. --without-ai therefore removes
+  # the AI services instead of scaling them to zero (which conflicts with
+  # container_name) and never silently starts them.
+  local -a services=()
+  mapfile -t services < <($SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" config --services)
   if [[ "$WITHOUT_AI" -eq 1 ]]; then
-    echo "[mw-stack] --without-ai: excluding MW AI service."
-    $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" up -d --remove-orphans --scale mw-ai=0
-  else
-    $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" up -d --remove-orphans
+    echo "[mw-stack] --without-ai: excluding the AI runtime."
+    local -a filtered=()
+    for svc in "${services[@]}"; do
+      if [[ "$svc" == "mw-ai-runtime" ]]; then
+        continue
+      fi
+      filtered+=("$svc")
+    done
+    services=("${filtered[@]}")
   fi
+
+  echo "[mw-stack] Pulling images for profile '${PROFILE}'..."
+  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" pull "${services[@]}"
+  echo "[mw-stack] Starting MoonWitness fleet (profile: ${PROFILE})..."
+  $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$env_file" --profile "$PROFILE" up -d --remove-orphans "${services[@]}"
+
+  provision_database
 }
 
 # Mint the single-use setup token and print the onboarding URL, so the
@@ -468,6 +517,7 @@ EOF
 }
 
 ensure_dependencies
+validate_image_tag
 ensure_docker
 sync_repo
 generate_env
