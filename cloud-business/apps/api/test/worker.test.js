@@ -192,11 +192,12 @@ test("worker provisions Bifrost AI keys and stores only encrypted credential mat
 
 test("worker meters Bifrost cost, tokens and upstream calls per tenant virtual key", async () => {
   const now = 1800000000000;
-  const windowEnd = Math.floor(now / 300000) * 300;
+  const windowEnd = Math.floor(now / 300000) * 300 - 300;
   const queries = [];
   const inserts = [];
   const pool = {
     async query(sql, params = []) {
+      if (sql.startsWith("SELECT last_window_end")) return { rows: [] };
       if (sql.startsWith("SELECT id, organization_id, external_id")) {
         return { rows: [{ id: "resource-ai", organization_id: "org-alpha", external_id: "vk-1" }] };
       }
@@ -204,6 +205,7 @@ test("worker meters Bifrost cost, tokens and upstream calls per tenant virtual k
         inserts.push({ sql, params });
         return { rowCount: 1, rows: [] };
       }
+      if (sql.startsWith("INSERT INTO tenant_usage_sync_state")) return { rowCount: 1, rows: [] };
       throw new Error("unexpected query: " + sql);
     }
   };
@@ -246,7 +248,9 @@ test("worker skips Bifrost usage for keys not owned by Cloud Business tenants", 
   const now = 1800000000000;
   const pool = {
     async query(sql) {
+      if (sql.startsWith("SELECT last_window_end")) return { rows: [] };
       if (sql.startsWith("SELECT id, organization_id, external_id")) return { rows: [] };
+      if (sql.startsWith("INSERT INTO tenant_usage_sync_state")) return { rowCount: 1, rows: [] };
       throw new Error("usage should not be inserted for an unknown key");
     }
   };
