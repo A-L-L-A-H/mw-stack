@@ -63,17 +63,18 @@ ensure_env_value COOLIFY_BASE_URL ""
 ensure_env_value COOLIFY_WRITE_API_TOKEN ""
 ensure_env_value PROVISIONING_ENABLED "false"
 ensure_env_value GIT_HOST_ALLOWLIST "github.com,gitlab.com,codeberg.org"
-ensure_env_value BIFROST_BASE_URL "http://bifrost:8080"
-ensure_env_value BIFROST_ADMIN_USERNAME "admin"
-ensure_env_value BIFROST_ADMIN_PASSWORD "$(openssl rand -hex 24)"
-ensure_env_value BIFROST_ENCRYPTION_KEY "$(openssl rand -hex 32)"
-ensure_env_value BIFROST_KEY_ENCRYPTION_KEY "$(openssl rand -hex 32)"
+ensure_env_value OMNIROUTE_BASE_URL "http://omniroute:20128"
+ensure_env_value OMNIROUTE_MANAGEMENT_TOKEN ""
+ensure_env_value OMNIROUTE_ALLOWED_MODELS_JSON "'[]'"
+ensure_env_value OMNIROUTE_DEFAULT_REQUEST_LIMIT "60"
+ensure_env_value OMNIROUTE_KEY_ENCRYPTION_KEY "$(openssl rand -hex 32)"
+ensure_env_value OMNIROUTE_INITIAL_PASSWORD "$(openssl rand -hex 24)"
+ensure_env_value OMNIROUTE_WS_BRIDGE_SECRET "$(openssl rand -hex 32)"
+ensure_env_value OMNIROUTE_MEMORY_MB "1024"
 ensure_env_value AI_PROVISIONING_ENABLED "false"
-ensure_env_value AI_PUBLIC_ENABLED "false"
 ensure_env_value AI_PUBLIC_ENABLED "false"
 ensure_env_value AI_DOMAIN "ai.example.com"
 ensure_env_value AI_PUBLIC_BASE_URL "https://ai.example.com"
-ensure_env_value BIFROST_DEFAULT_PROVIDER_CONFIGS_JSON "'[]'"
 ensure_env_value DEFAULT_MAX_APPLICATIONS "3"
 ensure_env_value DEFAULT_MAX_AI_GATEWAYS "2"
 ensure_env_value DEFAULT_AI_MONTHLY_BUDGET_USD "5"
@@ -89,7 +90,7 @@ ensure_env_value CONSOLE_DOMAIN "console.example.com"
 ensure_env_value ACME_EMAIL "admin@example.com"
 ensure_env_value LOGTO_APP_ID ""
 ensure_env_value LOGTO_APP_SECRET ""
-sed -i '/^MW_RID_ISSUER=/d' .env
+sed -i '/^MW_RID_ISSUER=/d; /^BIFROST_/d' .env
 chmod 600 .env
 # Garage reads a TOML file, so render its node-local secrets from the protected .env.
 set -a
@@ -99,9 +100,15 @@ if [[ "$PROVISIONING_ENABLED" == "true" && ( -z "$COOLIFY_WRITE_API_TOKEN" || -z
   echo "[cloud-business] Application provisioning requires COOLIFY_BASE_URL and COOLIFY_WRITE_API_TOKEN." >&2
   exit 1
 fi
-if [[ "$AI_PROVISIONING_ENABLED" == "true" && ( -z "$BIFROST_BASE_URL" || -z "$BIFROST_ADMIN_USERNAME" || -z "$BIFROST_ADMIN_PASSWORD" || -z "$BIFROST_ENCRYPTION_KEY" || -z "$BIFROST_KEY_ENCRYPTION_KEY" || "$BIFROST_DEFAULT_PROVIDER_CONFIGS_JSON" == "'[]'" || "$BIFROST_DEFAULT_PROVIDER_CONFIGS_JSON" == "[]" ) ]]; then
-  echo "[cloud-business] AI provisioning requires Bifrost admin credentials, encryption keys, and explicit provider configs." >&2
-  exit 1
+if [[ "$AI_PROVISIONING_ENABLED" == "true" ]]; then
+  if [[ -z "$OMNIROUTE_MANAGEMENT_TOKEN" || -z "$OMNIROUTE_KEY_ENCRYPTION_KEY" ]]; then
+    echo "[cloud-business] AI provisioning requires an OmniRoute management access token and credential encryption key." >&2
+    exit 1
+  fi
+  if ! node -e 'const models = JSON.parse(process.argv[1]); if (!Array.isArray(models) || models.length === 0 || models.some((model) => typeof model !== "string" || !model.trim())) process.exit(1)' "$OMNIROUTE_ALLOWED_MODELS_JSON"; then
+    echo "[cloud-business] AI provisioning requires OMNIROUTE_ALLOWED_MODELS_JSON with an explicit non-empty model allowlist." >&2
+    exit 1
+  fi
 fi
 cat > config/garage.toml <<EOF
 metadata_dir = "/var/lib/garage/meta"
@@ -127,7 +134,7 @@ chmod 600 config/garage.toml
 
 # Traefik owns public ingress on this node; fail before changing anything if occupied.
 if command -v ss >/dev/null 2>&1; then
-  for port in 80 443 3000 3001 3002 3005 3011 3012 3100 3900 3903 4400 8081 9090 20128; do
+  for port in 80 443 3000 3001 3002 3005 3011 3012 3100 3900 3903 4400 9090 20128 20129; do
     if ss -H -ltn "( sport = :$port )" | grep -q .; then
       echo "[cloud-business] Port $port is already listening. Stop the existing ingress or install this stack on a dedicated node." >&2
       exit 1
@@ -188,7 +195,7 @@ echo "[cloud-business] Cloud Console and infrastructure services started."
 echo "Admin interfaces are bound to 127.0.0.1; use SSH port forwarding."
 echo "Console:    http://127.0.0.1:${CLOUD_CONSOLE_PORT:-3005}"
 echo "API:        http://127.0.0.1:${CLOUD_API_PORT:-4400}/health"
-echo "Bifrost:    http://127.0.0.1:${BIFROST_PORT:-8081}"
+echo "OmniRoute:  http://127.0.0.1:${OMNIROUTE_PORT:-20129}"
 echo "Forgejo:    http://127.0.0.1:${FORGEJO_HTTP_PORT:-3000}"
 echo "Grafana:    http://127.0.0.1:${GRAFANA_PORT:-3001}"
 echo "Prometheus: http://127.0.0.1:${PROMETHEUS_PORT:-9090}"
