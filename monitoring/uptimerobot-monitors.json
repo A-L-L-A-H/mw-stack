@@ -17,14 +17,6 @@
       "http_method": 1
     },
     {
-      "friendly_name": "MoonWitness Control Plane (mw-cp)",
-      "url": "https://cp.{$MW_DOMAIN}/health",
-      "type": 1,
-      "interval": 300,
-      "timeout": 30,
-      "http_method": 1
-    },
-    {
       "friendly_name": "MoonWitness ISP & RADIUS API (mw-isp)",
       "url": "https://isp.{$MW_DOMAIN}/health",
       "type": 1,

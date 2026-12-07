@@ -11,7 +11,6 @@ declare -a SERVICES=(
   "mw-dock|${MW_DOCK_URL:-http://${HOST}:${MW_DOCK_PORT:-3000}}"
   "mw-design|${MW_DESIGN_URL:-http://${HOST}:${MW_DESIGN_PORT:-8080}}"
   "mw-isp|${MW_ISP_URL:-http://${HOST}:${MW_ISP_PORT:-8091}}"
-  "mw-cp|${MW_CP_URL:-http://${HOST}:${MW_CP_PORT:-4440}}"
   "mw-corpus|${MW_CORPUS_URL:-http://${HOST}:${MW_CORPUS_PORT:-4420}}"
   "mw-nexus|${MW_NEXUS_URL:-http://${HOST}:${MW_NEXUS_PORT:-4430}}"
   "mw-lore|${MW_LORE_URL:-http://${HOST}:${MW_LORE_PORT:-4450}}"

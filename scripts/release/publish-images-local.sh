@@ -35,7 +35,6 @@ ALL_SERVICES=(
   "mw-lab"
   "mw-mission"
   "mw-isp"
-  "mw-cp"
   "mw-corpus"
   "mw-nexus"
   "mw-lore"

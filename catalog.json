@@ -1,7 +1,7 @@
 {
   "_comment": [
     "MW AI catalog — the single source of truth for the AI plane.",
-    "Read by MW CP (policy, aliases, free guarantee) and by the MW AI runtime (mw-cp ai-runtime), which executes through Bifrost.",
+    "Maintained for reference. MW CP / mw-ai-runtime removed from fleet.",
     "",
     "Rules:",
     "  1. free_eligible: true is an explicit promise that the model can be used without payment. A provider's free trial does not qualify.",

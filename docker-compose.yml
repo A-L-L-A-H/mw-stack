@@ -13,7 +13,6 @@ volumes:
   mw_echo_data:
   mw_lab_data:
   mw_mission_data:
-  mw_cp_data:
   mw_postgres_data:
   mw_dock_data:
   mw_design_data:
@@ -47,7 +46,6 @@ services:
       MW_DOCK_URL: "http://mw-dock:3000"
       MW_DESIGN_URL: "http://mw-design:8080"
       MW_ISP_URL: "http://mw-isp:8091"
-      MW_CP_URL: "http://mw-cp:4440"
       MW_CORPUS_URL: "http://mw-corpus:4420"
       MW_NEXUS_URL: "http://mw-nexus:4430"
       MW_LORE_URL: "http://mw-lore:4450"
@@ -174,46 +172,6 @@ services:
     networks:
       - mw-control
 
-  mw-cp:
-    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-cp:${MW_IMAGE_TAG:-latest}
-    container_name: mw-cp
-    restart: unless-stopped
-    mem_limit: 128m
-    profiles: ["paas-minimal", "ops", "business", "full"]
-    ports:
-      - "${MW_CP_PORT:-4440}:4440"
-    environment:
-      PORT: "4440"
-      MW_CONTROL_PLANE_ADDR: "0.0.0.0:4440"
-      MW_ECHO_URL: "http://mw-echo:4310"
-      MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
-      MW_RID_ISSUER: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
-      MW_RID_JWKS_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}/jwks"
-      # AI: CP is the only authorized entry point. It reads the catalog for
-      # aliases/policy and proxies requests to the sibling runtime over
-      # loopback with the shared token, which never leaves the server.
-      MW_AI_URL: "http://127.0.0.1:4401"
-      MW_AI_CATALOG: "/etc/mw-ai/catalog.json"
-      MW_AI_RUNTIME_TOKEN: "${MW_AI_RUNTIME_TOKEN:?MW_AI_RUNTIME_TOKEN is required}"
-      MW_API_SECRET: "${MW_API_SECRET:-}"
-      MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
-      MW_SESSION_SECRET: "${MW_SESSION_SECRET:-}"
-      MW_CADDY_ASK_TOKEN: "${MW_CADDY_ASK_TOKEN:-}"
-      MW_ENABLE_V21_ACTIVATION: "on"
-      MW_ENABLE_MWUI_EMBEDDED: "on"
-    volumes:
-      - mw_cp_data:/data
-      # The catalog the runtime executes from: CP validates it and enforces the
-      # mw-free policy from the exact configuration in force.
-      - ./catalog.json:/etc/mw-ai/catalog.json:ro
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4440/healthz >/dev/null 2>&1 || curl -fsS http://127.0.0.1:4440/healthz >/dev/null 2>&1 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - mw-control
-
   # ---------------------------------------------------------------------------
   # PAAS-MINIMAL / SAAS / BUSINESS / FULL — Shared PostgreSQL
   #
@@ -226,7 +184,7 @@ services:
     container_name: mw-postgres
     restart: unless-stopped
     mem_limit: 384m
-    profiles: ["paas-minimal", "saas", "business", "full"]
+    profiles: ["saas", "business", "full"]
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-mw_platform}"
       POSTGRES_USER: "${POSTGRES_USER:-moonwitness}"
@@ -245,91 +203,6 @@ services:
       retries: 5
     networks:
       - mw-control
-
-  # ---------------------------------------------------------------------------
-  # AI / PAAS-MINIMAL / BUSINESS / FULL — MW AI runtime (loopback only)
-  #
-  # The same binary as mw-cp, started as `ai-runtime`: Bifrost (Apache-2.0, Go)
-  # is linked in, so there is no separate engine image, no Python, and no
-  # second database. It shares the CP container's network namespace, so it is
-  # reachable at 127.0.0.1:4401 by CP and by nothing else: no published port,
-  # no Caddy route, no inter-container address.
-  #
-  # Crash isolation is why it is a separate process rather than a goroutine:
-  # a provider adapter fault restarts the runtime, not the control plane.
-  # ---------------------------------------------------------------------------
-  mw-ai-runtime:
-    image: ${MW_IMAGE_REGISTRY:-ghcr.io/a-l-l-a-h}/mw-cp:${MW_IMAGE_TAG:-latest}
-    container_name: mw-ai-runtime
-    restart: unless-stopped
-    # Measured baseline with all providers configured: ~71 MB working set,
-    # ~113 MB private. The headroom covers streaming buffers and a large
-    # request body (the runtime caps bodies at 16 MiB).
-    mem_limit: 256m
-    profiles: ["paas-minimal", "business", "full"]
-    command: ["ai-runtime", "--listen", "127.0.0.1:4401", "--catalog", "/etc/mw-ai/catalog.json"]
-    network_mode: "service:mw-cp"
-    environment:
-      MW_AI_RUNTIME_TOKEN: "${MW_AI_RUNTIME_TOKEN:?MW_AI_RUNTIME_TOKEN is required}"
-      # Provider credentials. A provider whose key is empty is skipped at
-      # startup, so a partial configuration degrades one provider only. These
-      # names must match the catalog's `keys` map exactly: a provider listed
-      # here but absent from the catalog is never handed to Bifrost, and a key
-      # in the catalog with no env var here can never be configured.
-      #
-      # Credentials for all 34 token-based Bifrost adapters are declared here.
-      # A provider activates only when it also has a deployment in catalog.json
-      # (the shipped catalog deploys gemini, groq and openrouter); adding one is
-      # config-only. The other 7 adapters (azure, bedrock, bedrock_mantle,
-      # sagemaker, vertex, cloudflare, databricks) need per-key config the
-      # catalog cannot express yet; see mw-ai/vendors/bifrost/VENDOR.md.
-      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
-      GROQ_API_KEY: "${GROQ_API_KEY:-}"
-      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
-      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
-      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
-      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
-      MISTRAL_API_KEY: "${MISTRAL_API_KEY:-}"
-      COHERE_API_KEY: "${COHERE_API_KEY:-}"
-      XAI_API_KEY: "${XAI_API_KEY:-}"
-      PERPLEXITY_API_KEY: "${PERPLEXITY_API_KEY:-}"
-      CEREBRAS_API_KEY: "${CEREBRAS_API_KEY:-}"
-      FIREWORKS_API_KEY: "${FIREWORKS_API_KEY:-}"
-      NEBIUS_API_KEY: "${NEBIUS_API_KEY:-}"
-      HUGGINGFACE_API_KEY: "${HUGGINGFACE_API_KEY:-}"
-      OLLAMA_API_KEY: "${OLLAMA_API_KEY:-}"
-      VLLM_API_KEY: "${VLLM_API_KEY:-}"
-      BASETEN_API_KEY: "${BASETEN_API_KEY:-}"
-      BYTEPLUS_API_KEY: "${BYTEPLUS_API_KEY:-}"
-      ELEVENLABS_API_KEY: "${ELEVENLABS_API_KEY:-}"
-      GITHUB_COPILOT_TOKEN: "${GITHUB_COPILOT_TOKEN:-}"
-      KIMCHI_API_KEY: "${KIMCHI_API_KEY:-}"
-      MACHGEN_API_KEY: "${MACHGEN_API_KEY:-}"
-      MINIMAX_API_KEY: "${MINIMAX_API_KEY:-}"
-      OPENCODE_GO_API_KEY: "${OPENCODE_GO_API_KEY:-}"
-      OPENCODE_ZEN_API_KEY: "${OPENCODE_ZEN_API_KEY:-}"
-      PARASAIL_API_KEY: "${PARASAIL_API_KEY:-}"
-      REPLICATE_API_KEY: "${REPLICATE_API_KEY:-}"
-      RUNWAY_API_KEY: "${RUNWAY_API_KEY:-}"
-      RUNWARE_API_KEY: "${RUNWARE_API_KEY:-}"
-      SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
-      SGL_API_KEY: "${SGL_API_KEY:-}"
-      SONIOX_API_KEY: "${SONIOX_API_KEY:-}"
-      TYPESAFE_API_KEY: "${TYPESAFE_API_KEY:-}"
-      WAFER_API_KEY: "${WAFER_API_KEY:-}"
-    volumes:
-      - ./catalog.json:/etc/mw-ai/catalog.json:ro
-    depends_on:
-      mw-cp:
-        condition: service_started
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4401/health/liveliness >/dev/null 2>&1 || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
-    security_opt:
-      - no-new-privileges:true
 
   # ---------------------------------------------------------------------------
   # SAAS / FULL — Dock + Design + Board
@@ -397,7 +270,6 @@ services:
       DATABASE_URL: "postgresql://${POSTGRES_USER:-moonwitness}:${POSTGRES_PASSWORD:-moonwitness}@postgres:5432/${POSTGRES_DB:-mw_platform}"
       MW_JWT_SECRET: "${MW_JWT_SECRET:-}"
       MW_DOCK_URL: "http://mw-dock:3000"
-      MW_CP_URL: "http://mw-cp:4440"
       MW_TEMPLATES_DIR: "${MW_TEMPLATES_DIR:-/opt/mw-templates}"
       QDRANT_URL: "${QDRANT_URL:-}"
       TURSO_DATABASE_URL: "${TURSO_DATABASE_URL:-}"
@@ -616,7 +488,6 @@ services:
       MW_ECHO_URL: "http://mw-echo:4310"
       MW_RID_URL: "${MW_RID_ISSUER:-https://id.a-l-l-a-h.com}"
       MW_XV_URL: "http://mw-board:3001"
-      MW_CP_URL: "http://mw-cp:4440"
       MW_ISP_URL: "http://mw-isp:8091"
       MW_CORPUS_URL: "http://mw-corpus:4420"
       MW_API_SECRET: "${MW_API_SECRET:-}"
@@ -676,7 +547,7 @@ services:
     container_name: mw-caddy
     restart: unless-stopped
     mem_limit: 128m
-    profiles: ["paas-minimal", "proxy", "business", "full"]
+    profiles: ["proxy", "business", "full"]
     ports:
       - "80:80"
       - "443:443"
