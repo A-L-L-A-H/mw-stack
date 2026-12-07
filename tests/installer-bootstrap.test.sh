@@ -46,14 +46,14 @@ pass "All documented profiles are valid"
 
 # 4. SRC_REPO mapping contains an entry for each compose-built service
 declare -A expected_services=(
-  ["mw-echo"]=1 ["mw-rid"]=1 ["mw-lab"]=1 ["mw-mission"]=1 ["mw-cp"]=1
+  ["mw-echo"]=1 ["mw-rid"]=1 ["mw-lab"]=1 ["mw-mission"]=1
   ["mw-dock"]=1 ["mw-design"]=1 ["mw-xv"]=1 ["mw-isp"]=1 ["mw-corpus"]=1
   ["mw-nexus"]=1 ["mw-lore"]=1 ["mw-mylove"]=1 ["mw-studio"]=1
   ["mw-rocksoul-gateway"]=1 ["mw-rocksoul-core"]=1 ["mw-rocksoul-mcp"]=1 ["mw-rocksoul-sandbox"]=1
 )
 declare -A src_repo=(
   ["mw-echo"]="mw-echo" ["mw-rid"]="mw-rid" ["mw-lab"]="mw-lab" ["mw-mission"]="mw-mission"
-  ["mw-cp"]="mw-cp" ["mw-dock"]="mw-dock" ["mw-design"]="mw-design" ["mw-xv"]="mw-board"
+  ["mw-dock"]="mw-dock" ["mw-design"]="mw-design" ["mw-xv"]="mw-board"
   ["mw-isp"]="mw-isp" ["mw-corpus"]="mw-corpus" ["mw-nexus"]="mw-nexus" ["mw-lore"]="mw-lore"
   ["mw-mylove"]="mw-mylove" ["mw-studio"]="mw-studio"
   ["mw-rocksoul-gateway"]="mw-rocksoul-gateway" ["mw-rocksoul-core"]="mw-rocksoul-core"

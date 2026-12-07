@@ -12,7 +12,8 @@ MESH_SECRET="${MW_MESH_NETWORK_SECRET:-}"
 
 # Image bootstrap configuration
 LOCAL_REGISTRY="${MW_LOCAL_REGISTRY:-localhost:5000}"
-IMAGE_TAG="${MW_IMAGE_TAG:-latest}"
+# Pinned release tag; `latest` is rejected by validate_image_tag.
+IMAGE_TAG="${MW_IMAGE_TAG:-1.0.0}"
 GHCR_ORG="${GHCR_ORG:-a-l-l-a-h}"
 GHCR_USER="${GHCR_USER:-A-L-L-A-H}"
 SRC_DIR_ROOT="${MW_SRC_DIR_ROOT:-/tmp/mw-src}"
@@ -23,7 +24,6 @@ declare -A SRC_REPO=(
   ["mw-rid"]="mw-rid"
   ["mw-lab"]="mw-lab"
   ["mw-mission"]="mw-mission"
-  ["mw-cp"]="mw-cp"
   ["mw-dock"]="mw-dock"
   ["mw-design"]="mw-design"
   ["mw-xv"]="mw-board"
@@ -54,10 +54,10 @@ MoonWitness Sovereign Fleet Installer (mw-stack)
 Usage:
   curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh | bash
   curl -fsSL https://raw.githubusercontent.com/A-L-L-A-H/mw-stack/main/install.sh | MW_PROFILE=ops bash
-  ./install.sh --profile paas-minimal|lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full [--dir /opt/mw-stack] [--no-start]
+  ./install.sh --profile lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full [--dir /opt/mw-stack] [--no-start]
 
 Options:
-  --profile <name>   Fleet profile (paas-minimal, lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full)
+  --profile <name>   Fleet profile (lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full)
   --dir <path>       Installation directory (default: /opt/mw-stack)
   --no-start         Install and configure without starting containers
   --without-ai       Exclude the MW AI runtime from installation
@@ -112,9 +112,9 @@ fi
 
 validate_profile() {
   case "$1" in
-    paas-minimal|lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full) return 0 ;;
+    lite|id|ops|saas|isp|epistemic|portal|studio|rocksoul|business|tunnel|proxy|full) return 0 ;;
     *)
-      echo "[mw-stack] Invalid profile '$1'. Allowed: paas-minimal, lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full" >&2
+      echo "[mw-stack] Invalid profile '$1'. Allowed: lite, id, ops, saas, isp, epistemic, portal, studio, rocksoul, business, tunnel, proxy, full" >&2
       exit 1
       ;;
   esac
@@ -123,32 +123,30 @@ validate_profile() {
 if [[ -z "$PROFILE" ]]; then
   if [[ -t 0 ]]; then
     echo "Select MoonWitness deployment profile:"
-    echo "  1) paas-minimal - PaaS MVP: mw-cp + postgres + caddy + AI runtime (RECOMMENDED)"
-    echo "  2) lite         - mw-echo core node (:4310)"
-    echo "  3) id           - local mw-rid for RID development (:4480)"
-    echo "  4) ops          - mw-echo + mw-lab + mw-mission + mw-cp"
+    echo "  1) lite         - mw-echo core node (:4310)"
+    echo "  2) id           - local mw-rid for RID development (:4480)"
+    echo "  3) ops          - mw-echo + mw-lab + mw-mission"
     echo "  5) saas         - postgres + mw-dock + mw-design + mw-board"
     echo "  6) isp          - mw-isp (:8091 + RADIUS UDP 1812/1813)"
     echo "  7) epistemic    - mw-corpus + mw-nexus + mw-lore"
     echo "  8) rocksoul     - mw-rocksoul-gateway + core + mcp + sandbox (:4510-:4540)"
     echo "  9) business     - All-in-One VPS PaaS+ISP+Billing (<800MB core RAM)"
     echo " 10) full         - all services + caddy + cloudflared"
-    read -r -p "Profile [paas-minimal]: " selected_profile
-    case "${selected_profile:-paas-minimal}" in
-      1|paas-minimal) PROFILE="paas-minimal" ;;
-      2|lite) PROFILE="lite" ;;
-      3|id) PROFILE="id" ;;
-      4|ops) PROFILE="ops" ;;
-      5|saas) PROFILE="saas" ;;
-      6|isp) PROFILE="isp" ;;
-      7|epistemic) PROFILE="epistemic" ;;
-      8|rocksoul) PROFILE="rocksoul" ;;
-      9|business) PROFILE="business" ;;
-      10|full) PROFILE="full" ;;
+    read -r -p "Profile [lite]: " selected_profile
+    case "${selected_profile:-lite}" in
+      1|lite) PROFILE="lite" ;;
+      2|id) PROFILE="id" ;;
+      3|ops) PROFILE="ops" ;;
+      4|saas) PROFILE="saas" ;;
+      5|isp) PROFILE="isp" ;;
+      6|epistemic) PROFILE="epistemic" ;;
+      7|rocksoul) PROFILE="rocksoul" ;;
+      8|business) PROFILE="business" ;;
+      9|full) PROFILE="full" ;;
       *) PROFILE="$selected_profile" ;;
     esac
   else
-    PROFILE="paas-minimal"
+    PROFILE="lite"
   fi
 fi
 
@@ -157,6 +155,13 @@ if [[ -z "$MESH_SECRET" ]]; then
 fi
 
 validate_profile "$PROFILE"
+
+# mw-cp was removed from the fleet (repo deleted). Fail fast if any profile
+# still requires it.
+if [[ "$PROFILE" == "paas-minimal" ]]; then
+  echo "[mw-stack] Profile '$PROFILE' requires mw-cp which is no longer available." >&2
+  exit 1
+fi
 
 validate_image_tag() {
   if [[ -z "$IMAGE_TAG" || "$IMAGE_TAG" == "latest" ]]; then
@@ -240,7 +245,7 @@ generate_env() {
 
   echo "[mw-stack] Generating cryptographic secrets in $env_file..."
   local api_secret jwt_secret enc_key pg_pass session_secret domain
-  local cp_db_pass rid_db_pass ai_db_pass ai_runtime_token
+  local cp_db_pass rid_db_pass ai_db_pass ai_runtime_token caddy_ask_token paas_base_domain
   api_secret="$(openssl rand -hex 24)"
   jwt_secret="$(openssl rand -hex 24)"
   enc_key="$(openssl rand -hex 24)"
@@ -250,16 +255,16 @@ generate_env() {
   rid_db_pass="$(openssl rand -hex 24)"
   ai_db_pass="$(openssl rand -hex 24)"
   ai_runtime_token="$(openssl rand -hex 32)"
+  caddy_ask_token="$(openssl rand -hex 32)"
 
   # No domain needed: derive a public hostname from the VPS IP via nip.io.
-  # The user can configure a real domain later from the mw-cp UI.
   domain="${MW_DOMAIN:-}"
   if [[ -z "$domain" ]]; then
     local public_ip
     public_ip="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || curl -fsS --max-time 5 https://ifconfig.me 2>/dev/null || true)"
     if [[ -n "$public_ip" ]]; then
       domain="${public_ip}.nip.io"
-      echo "[mw-stack] No MW_DOMAIN set; using ${domain} (nip.io). Change it later in mw-cp."
+      echo "[mw-stack] No MW_DOMAIN set; using ${domain} (nip.io). Change it later in .env."
     else
       domain="mw.local"
       echo "[mw-stack] Could not detect public IP; using ${domain} (local-only)." >&2
@@ -279,10 +284,6 @@ generate_env() {
     -e "s|^MW_ENCRYPTION_KEY=.*|MW_ENCRYPTION_KEY=${enc_key}|" \
     -e "s|^MW_SESSION_SECRET=.*|MW_SESSION_SECRET=${session_secret}|" \
     -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${pg_pass}|" \
-    -e "s|^MW_DB_CP_PASSWORD=.*|MW_DB_CP_PASSWORD=${cp_db_pass}|" \
-    -e "s|^MW_DB_RID_PASSWORD=.*|MW_DB_RID_PASSWORD=${rid_db_pass}|" \
-    -e "s|^MW_DB_AI_PASSWORD=.*|MW_DB_AI_PASSWORD=${ai_db_pass}|" \
-    -e "s|^MW_AI_RUNTIME_TOKEN=.*|MW_AI_RUNTIME_TOKEN=${ai_runtime_token}|" \
     "$env_file"
   $SUDO chmod 600 "$env_file"
 }
@@ -458,9 +459,7 @@ start_stack() {
     echo "[mw-stack] --without-ai: excluding the AI runtime."
     local -a filtered=()
     for svc in "${services[@]}"; do
-      if [[ "$svc" == "mw-ai-runtime" ]]; then
-        continue
-      fi
+      case "$svc" in mw-cp|mw-ai-runtime) continue ;; esac
       filtered+=("$svc")
     done
     services=("${filtered[@]}")
@@ -474,43 +473,19 @@ start_stack() {
   provision_database
 }
 
-# Mint the single-use setup token and print the onboarding URL, so the
-# first-run flow is: install -> open URL -> register super user -> done.
 print_onboarding() {
-  local domain token
+  local domain
   domain="$(get_env "$INSTALL_DIR/.env" MW_DOMAIN)"
   [[ -n "$domain" ]] || domain="mw.local"
-
-  echo "[mw-stack] Waiting for mw-cp to become healthy..."
-  local retries=60
-  while [[ $retries -gt 0 ]]; do
-    if $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
-        exec -T mw-cp wget -qO- http://127.0.0.1:4440/healthz >/dev/null 2>&1 \
-        || $SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
-        exec -T mw-cp curl -fsS http://127.0.0.1:4440/healthz >/dev/null 2>&1; then
-      break
-    fi
-    sleep 2
-    retries=$((retries - 1))
-  done
-
-  token="$($SUDO docker compose "${COMPOSE_FILES[@]}" --env-file "$INSTALL_DIR/.env" --profile "$PROFILE" \
-    exec -T mw-cp mw-cp setup token --regenerate 2>/dev/null | grep -oE '[0-9a-f]{64}' | head -1 || true)"
 
   cat <<EOF
 
 ============================================================
-  MoonWitness PaaS is ready
+  MoonWitness stack installed (profile: ${PROFILE})
 ============================================================
 
-  1. Open:   https://paas.$domain/#setup
-  2. Paste:  ${token:-<token belum tersedia - jalankan: docker compose exec mw-cp mw-cp setup token --regenerate>}
-  3. Register your super user (name, email, password)
-  4. Done.
-
-  Token berlaku 10 menit dan hanya bisa dipakai sekali.
-
-  Manage:  mwctl status | mwctl logs mw-cp | mwctl backup-all
+  Check status:  mwctl status
+  Manage:        mwctl logs <service> | mwctl backup-all
 ============================================================
 
 EOF

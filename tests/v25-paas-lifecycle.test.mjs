@@ -12,14 +12,15 @@ function read(rel) {
   return readFileSync(path.join(ROOT, rel), 'utf8');
 }
 
-test('V25: PaaS Caddyfile + socket-proxy contract enforces on_demand_tls ask and isolation', () => {
+test('V25: Caddyfile without on_demand_tls and mw-cp ask', () => {
   const caddy = read('Caddyfile.template');
-  assert.match(caddy, /on_demand_tls\s*\{/);
-  assert.match(caddy, /ask\s+http:\/\/mw-cp:4440\/paas\/caddy\/ask/);
-  assert.match(caddy, /\*\.paas\.\{\$MW_DOMAIN:mw\.local\}/);
+  assert.doesNotMatch(caddy, /on_demand_tls/);
+  assert.doesNotMatch(caddy, /ask\s+http:\/\/mw-cp/);
+  assert.doesNotMatch(caddy, /\*\.paas\.\{\$MW_DOMAIN:mw\.local\}/);
 
   const proxy = read('docker-compose.proxy.yml');
-  assert.match(proxy, /DOCKER_HOST:\s*"tcp:\/\/docker-socket-proxy:2375"/);
+  assert.doesNotMatch(proxy, /docker-socket-proxy/);
+  assert.doesNotMatch(proxy, /DOCKER_HOST/);
 });
 
 test('V25: PaaS deploy lifecycle + Caddy on_demand_tls ask contract', async () => {

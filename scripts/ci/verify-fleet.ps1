@@ -28,7 +28,6 @@ $services = @(
     @{ Name = "mw-dock";    Url = Resolve-ServiceUrl "MW_DOCK_URL"    "MW_DOCK_PORT"    3000 }
     @{ Name = "mw-design";  Url = Resolve-ServiceUrl "MW_DESIGN_URL"  "MW_DESIGN_PORT"  8080 }
     @{ Name = "mw-isp";     Url = Resolve-ServiceUrl "MW_ISP_URL"     "MW_ISP_PORT"     8091 }
-    @{ Name = "mw-cp";      Url = Resolve-ServiceUrl "MW_CP_URL"      "MW_CP_PORT"      4440 }
     @{ Name = "mw-corpus";  Url = Resolve-ServiceUrl "MW_CORPUS_URL"  "MW_CORPUS_PORT"  4420 }
     @{ Name = "mw-nexus";   Url = Resolve-ServiceUrl "MW_NEXUS_URL"   "MW_NEXUS_PORT"   4430 }
     @{ Name = "mw-lore";    Url = Resolve-ServiceUrl "MW_LORE_URL"    "MW_LORE_PORT"    4450 }

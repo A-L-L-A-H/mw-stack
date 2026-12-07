@@ -69,27 +69,12 @@ Assert-Test "ISP RouterOS .rsc, Voucher generator & CoA Disconnect contract" {
     }
 }
 
-# 3. PaaS quota + template + backup/restore drill
-Assert-Test "PaaS quota management, Coolify template deploy & backup/restore drill" {
-    $cpDir = "Z:\repo\mw-cp"
-    if (-not (Test-Path $cpDir)) { throw "mw-cp directory missing" }
-
+# 3. Backup/restore drill (PaaS quota/template checks were mw-cp specific and were removed with it)
+Assert-Test "Backup/restore drill scripts present" {
     $backupScript = Join-Path $StackDir "scripts\ops\backup-business-vps.sh"
     $restoreScript = Join-Path $StackDir "scripts\ops\restore-business-vps.sh"
     if (-not (Test-Path $backupScript)) { throw "backup-business-vps.sh missing" }
     if (-not (Test-Path $restoreScript)) { throw "restore-business-vps.sh missing" }
-
-    $cpFiles = Get-ChildItem -Path $cpDir -Filter "*.go" -Recurse
-    $hasQuota = $false
-    $hasTemplate = $false
-    foreach ($f in $cpFiles) {
-        $c = Get-Content $f.FullName -Raw
-        if ($c -match "/paas/quotas") { $hasQuota = $true }
-        if ($c -match "/paas/templates") { $hasTemplate = $true }
-    }
-    if (-not ($hasQuota -and $hasTemplate)) {
-        throw "mw-cp missing PaaS quota or template endpoints"
-    }
 }
 
 # 4. ntfy/Resend + mw-pocket challenge check

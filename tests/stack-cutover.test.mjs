@@ -28,11 +28,11 @@ test('V09: docker-compose.yml configures business profile, JWKS wiring, rocksoul
   assert.ok(myloveBlock.length > 0, 'mw-mylove block present');
   assert.match(myloveBlock, /profiles:\s*\[[^\]]*"business"/);
 
-  // mw-isp and mw-mission must wire MW_RID_JWKS_URL
+  // mw-isp and mw-mission must wire MW_RID_JWKS_URL (production uses Cloudflare Worker issuer)
   const ispBlock = compose.match(/^\s{2}mw-isp:[\s\S]*?(?=^\s{2}[a-z0-9-]+:)/m)?.[0] ?? '';
   const missionBlock = compose.match(/^\s{2}mw-mission:[\s\S]*?(?=^\s{2}[a-z0-9-]+:)/m)?.[0] ?? '';
-  assert.match(ispBlock, /MW_RID_JWKS_URL:\s*"http:\/\/mw-rid:4480\/jwks"/);
-  assert.match(missionBlock, /MW_RID_JWKS_URL:\s*"http:\/\/mw-rid:4480\/jwks"/);
+  assert.match(ispBlock, /MW_RID_JWKS_URL:\s*"\$\{MW_RID_ISSUER:-https:\/\/id\.a-l-l-a-h\.com\}\/jwks"/);
+  assert.match(missionBlock, /MW_RID_JWKS_URL:\s*"\$\{MW_RID_ISSUER:-https:\/\/id\.a-l-l-a-h\.com\}\/jwks"/);
 
   // rocksoul profile ports 4510-4540
   for (const [svc, port] of [
@@ -47,33 +47,26 @@ test('V09: docker-compose.yml configures business profile, JWKS wiring, rocksoul
   }
 
   // Standardized /health checks on core services
-  for (const svc of ['mw-echo', 'mw-rid', 'mw-lab', 'mw-mission', 'mw-cp', 'mw-isp', 'mw-mylove']) {
+  for (const svc of ['mw-echo', 'mw-rid', 'mw-lab', 'mw-mission', 'mw-isp', 'mw-mylove']) {
     const block = compose.match(new RegExp(`^\\s{2}${svc}:[\\s\\S]*?(?=^\\s{2}[a-z0-9-]+:)`, 'm'))?.[0] ?? '';
     assert.match(block, /healthcheck:/, `${svc} has healthcheck`);
     assert.match(block, /\/health/, `${svc} probes /health`);
   }
 });
 
-test('V10: docker-compose.proxy.yml isolates docker socket via docker-socket-proxy for mw-cp', () => {
+test('V10: docker-compose.proxy.yml no longer exposes a docker socket proxy', () => {
   assert.ok(existsSync(path.join(ROOT, 'docker-compose.proxy.yml')));
   const proxy = read('docker-compose.proxy.yml');
-  assert.match(proxy, /tecnativa\/docker-socket-proxy/);
-  assert.match(proxy, /CONTAINERS:\s*"1"/);
-  assert.match(proxy, /IMAGES:\s*"1"/);
-  assert.match(proxy, /NETWORKS:\s*"1"/);
-  assert.match(proxy, /VOLUMES:\s*"1"/);
-  assert.match(proxy, /DOCKER_HOST:\s*"tcp:\/\/docker-socket-proxy:2375"/);
-
-  const base = read('docker-compose.yml');
-  const cpBlock = base.match(/^\s{2}mw-cp:[\s\S]*?(?=^\s{2}[a-z0-9-]+:)/m)?.[0] ?? '';
-  assert.doesNotMatch(cpBlock, /docker\.sock/, 'mw-cp must not mount raw docker.sock');
+  assert.doesNotMatch(proxy, /docker-socket-proxy/);
+  assert.doesNotMatch(proxy, /docker\.sock/);
+  assert.doesNotMatch(proxy, /DOCKER_HOST/);
 });
 
-test('V11: Caddyfile.template parameterizes MW_PORTAL_DOMAIN and preserves on_demand_tls ask', () => {
+test('V11: Caddyfile.template parameterizes MW_PORTAL_DOMAIN without on_demand_tls', () => {
   const caddy = read('Caddyfile.template');
   assert.match(caddy, /\{\$MW_PORTAL_DOMAIN:a-l-l-a-h\.com\}/);
-  assert.match(caddy, /\*\.paas\.\{\$MW_DOMAIN:mw\.local\}/);
-  assert.match(caddy, /ask\s+http:\/\/mw-cp:4440\/paas\/caddy\/ask/);
+  assert.doesNotMatch(caddy, /on_demand_tls/);
+  assert.doesNotMatch(caddy, /ask\s+http:\/\/mw-cp/);
   assert.doesNotMatch(caddy, /^a-l-l-a-h\.com\s*\{/m);
 });
 

@@ -46,7 +46,7 @@ Options:
   --no-start               Stage bundle & config without starting containers
   --skip-restore-drill     Skip non-destructive backup restore drill verification
   --phase1                 Phase 1 cutover/staging for mw-rid (:4480) + mw-echo (:4310) behind Caddy TLS
-  --business               Commercial revenue bundle staging/cutover (mw-mylove, mw-cp + docker-socket-proxy, mw-isp, mw-dock) behind Caddy TLS
+  --business               Commercial revenue bundle staging/cutover (mw-mylove, mw-isp, mw-dock) behind Caddy TLS
   -h, --help               Show this help message
 EOF
 }
@@ -144,11 +144,11 @@ if [[ "$PHASE1" -eq 1 ]]; then
     echo "    [--no-start] Phase 1 bundle staged & compose validated without starting containers."
   fi
 elif [[ "$BUSINESS" -eq 1 ]]; then
-  echo ">>> [3/5] Validating Commercial Revenue bundle (mw-mylove, mw-cp + docker-socket-proxy, mw-isp, mw-dock behind Caddy TLS)..."
+  echo ">>> [3/5] Validating Commercial Revenue bundle (mw-mylove, mw-isp, mw-dock behind Caddy TLS)..."
   run_remote "cd '${REMOTE_STACK_DIR}' && docker compose -f docker-compose.yml -f docker-compose.proxy.yml --profile business config -q && echo '[business] compose+proxy config valid'"
   if [[ "$NO_START" -eq 0 ]]; then
-    echo "    Starting Commercial Revenue services (docker-socket-proxy, mw-cp, mw-mylove, mw-isp, mw-dock)..."
-    run_remote "cd '${REMOTE_STACK_DIR}' && ${REMOTE_SUDO}docker compose -f docker-compose.yml -f docker-compose.proxy.yml --profile business up -d docker-socket-proxy mw-cp mw-mylove mw-isp mw-dock"
+    echo "    Starting Commercial Revenue services (mw-mylove, mw-isp, mw-dock)..."
+    run_remote "cd '${REMOTE_STACK_DIR}' && ${REMOTE_SUDO}docker compose -f docker-compose.yml -f docker-compose.proxy.yml --profile business up -d mw-mylove mw-isp mw-dock"
   else
     echo "    [--no-start] Commercial Revenue bundle staged & compose+proxy validated without starting containers."
   fi
