@@ -1,0 +1,19 @@
+{
+  "name": "@cloud-business/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "check": "node --check src/server.js && node --check src/worker.js && node --check src/tenant.js && node --check src/auth.js && node --check src/secrets.js && node --check src/providers/coolify.js && node --check src/providers/omniroute.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "fastify": "5.6.2",
+    "jose": "6.1.0",
+    "pg": "8.16.3"
+  }
+}

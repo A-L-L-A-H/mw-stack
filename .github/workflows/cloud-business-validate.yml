@@ -1,0 +1,56 @@
+name: Cloud Business Stack Validation
+
+on:
+  push:
+    branches: ["cloud-business/bootstrap"]
+    paths:
+      - "cloud-business/**"
+      - ".github/workflows/cloud-business-validate.yml"
+  pull_request:
+    paths:
+      - "cloud-business/**"
+      - ".github/workflows/cloud-business-validate.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cloud_business_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d cloud_business_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate Compose and shell scripts
+        working-directory: cloud-business
+        run: bash scripts/validate.sh
+      - name: Validate Fastify API and tenant database isolation
+        working-directory: cloud-business/apps/api
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/cloud_business_test
+        run: |
+          npm install --no-audit --no-fund
+          npm run check
+          npm test
+      - name: Build Next.js console
+        working-directory: cloud-business/apps/console
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          npm install --no-audit --no-fund
+          npm run build

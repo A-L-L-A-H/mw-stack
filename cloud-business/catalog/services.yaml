@@ -1,0 +1,105 @@
+schema_version: 1
+catalog:
+  - id: traefik
+    category: networking
+    role: reverse-proxy
+    source: https://github.com/traefik/traefik
+    license: MIT
+    status: installed
+    owner: cloud-business-compose
+  - id: postgresql
+    category: data
+    role: relational-database
+    source: https://github.com/postgres/postgres
+    license: PostgreSQL
+    status: installed
+    owner: cloud-business-compose
+  - id: valkey
+    category: data
+    role: cache-and-queue
+    source: https://github.com/valkey-io/valkey
+    license: BSD-3-Clause
+    status: installed
+    owner: cloud-business-compose
+  - id: omniroute
+    category: ai
+    role: tenant-facing-model-router
+    source: https://github.com/diegosouzapw/OmniRoute
+    license: MIT
+    status: installed
+    owner: omniroute
+    notes: Keep dashboard and management API private; expose only the OpenAI-compatible inference API bridge.
+  - id: nine-router
+    category: ai
+    role: coding-agent-router
+    source: https://github.com/decolua/9router
+    license: MIT
+    status: optional-profile-ai-dev
+    owner: 9router
+    notes: Keep admin UI private; not the tenant-facing production gateway.
+  - id: freellmapi
+    category: ai
+    role: free-tier-provider-aggregator
+    source: https://github.com/tashfeenahmed/freellmapi
+    license: verify-upstream
+    status: optional-profile-ai-free
+    owner: freellmapi
+    notes: Single-user aggregator; do not sell upstream free-tier quota as owned capacity.
+  - id: forgejo
+    category: developer
+    role: git-forge
+    source: https://codeberg.org/forgejo/forgejo
+    license: GPL-3.0-or-later
+    status: installed
+    owner: forgejo
+  - id: prometheus
+    category: observability
+    role: metrics
+    source: https://github.com/prometheus/prometheus
+    license: Apache-2.0
+    status: installed
+    owner: prometheus
+  - id: grafana
+    category: observability
+    role: dashboards
+    source: https://github.com/grafana/grafana
+    license: AGPL-3.0
+    status: installed
+    owner: grafana
+  - id: loki
+    category: observability
+    role: log-aggregation
+    source: https://github.com/grafana/loki
+    license: AGPL-3.0
+    status: installed
+    owner: loki
+  - id: garage
+    category: storage
+    role: s3-compatible-object-storage
+    source: https://github.com/deuxfleurs-org/garage
+    license: AGPL-3.0
+    status: optional-profile-storage
+    owner: garage
+  - id: woodpecker
+    category: developer
+    role: ci-cd
+    source: https://github.com/woodpecker-ci/woodpecker
+    license: Apache-2.0
+    status: optional-profile-ci
+    owner: woodpecker
+  - id: mw-rid
+    category: identity
+    role: ecosystem-oidc
+    source: https://github.com/A-L-L-A-H/mw-rid
+    license: verify-upstream
+    status: external-integration
+    owner: mw-rid
+    endpoint_env: MW_RID_ISSUER
+  - id: coolify
+    category: compute
+    role: application-platform
+    source: https://github.com/coollabsio/coolify
+    license: verify-upstream
+    status: dedicated-worker-install-only
+    owner: coolify
+    notes: Installer manages ingress; do not install on this Traefik-owned node without an explicit ingress ownership decision.

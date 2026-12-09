@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "services": [
+    { "id": "bifrost", "name": "Bifrost", "category": "AI Gateway", "engine": "maximhq/bifrost", "containerService": "bifrost", "profile": "default", "description": "Production model gateway and provider routing." },
+    { "id": "nine-router", "name": "9Router", "category": "AI Developer", "engine": "9router/9router", "containerService": "nine-router", "profile": "ai-dev", "description": "Private coding-agent provider router." },
+    { "id": "freellmapi", "name": "FreeLLMAPI", "category": "AI Developer", "engine": "tashfeenahmed/freellmapi", "containerService": "freellmapi", "profile": "ai-free", "description": "Private free-tier provider aggregator." },
+    { "id": "garage", "name": "Garage", "category": "Storage", "engine": "deuxfleurs/garage", "containerService": "garage", "profile": "storage", "description": "Single-node S3-compatible object storage bootstrap." },
+    { "id": "forgejo", "name": "Forgejo", "category": "Developer", "engine": "forgejo", "containerService": "forgejo", "profile": "default", "description": "Self-hosted Git forge." },
+    { "id": "postgres", "name": "PostgreSQL", "category": "Database", "engine": "postgres", "containerService": "postgres", "profile": "default", "description": "Control-plane metadata database foundation." },
+    { "id": "valkey", "name": "Valkey", "category": "Database", "engine": "valkey", "containerService": "valkey", "profile": "default", "description": "Cache and queue foundation." },
+    { "id": "traefik", "name": "Traefik", "category": "Networking", "engine": "traefik", "containerService": "traefik", "profile": "default", "description": "Edge reverse proxy; routes require explicit configuration." },
+    { "id": "prometheus", "name": "Prometheus", "category": "Observability", "engine": "prometheus", "containerService": "prometheus", "profile": "default", "description": "Metrics collection." },
+    { "id": "grafana", "name": "Grafana", "category": "Observability", "engine": "grafana", "containerService": "grafana", "profile": "default", "description": "Metrics dashboards." },
+    { "id": "loki", "name": "Loki", "category": "Observability", "engine": "loki", "containerService": "loki", "profile": "default", "description": "Log aggregation." },
+    { "id": "woodpecker-server", "name": "Woodpecker CI", "category": "Developer", "engine": "woodpecker", "containerService": "woodpecker-server", "profile": "ci", "description": "Optional CI server; requires GitHub OAuth." }
+  ]
+}
